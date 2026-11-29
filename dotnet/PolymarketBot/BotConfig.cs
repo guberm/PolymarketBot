@@ -84,6 +84,9 @@ public sealed class BotConfig
     // Estimation
     public int EnsembleSize { get; init; } = 3;
     public double EnsembleTemperature { get; init; } = 0.7;
+    // custom provider runs hotter than the rest and flips bimodally (excluded by
+    // the consensus filter most cycles) — a lower temperature stabilises it.
+    public double CustomTemperature { get; init; } = 0.3;
     public int MaxEstimateTokens { get; init; } = 1024;
     public double MaxEstimateStd { get; init; } = 0.10;
     public bool WeatherEstimatorEnabled { get; init; } = false;
@@ -245,6 +248,7 @@ public sealed class BotConfig
             AzureOpenAiApiVersion = Cfg("azure_openai_api_version", "AZURE_OPENAI_API_VERSION", "2024-02-01"),
             EnsembleSize = int.Parse(Cfg("ensemble_size", "ENSEMBLE_SIZE", "3")),
             EnsembleTemperature = double.Parse(Cfg("ensemble_temperature", "ENSEMBLE_TEMPERATURE", "0.7")),
+            CustomTemperature = double.Parse(Cfg("custom_temperature", "CUSTOM_TEMPERATURE", "0.3")),
             MaxEstimateTokens = int.Parse(Cfg("max_estimate_tokens", "MAX_ESTIMATE_TOKENS", "1024")),
             MaxEstimateStd = double.Parse(Cfg("max_estimate_std", "MAX_ESTIMATE_STD", "0.10")),
             WeatherEstimatorEnabled = Cfg("weather_estimator_enabled", "WEATHER_ESTIMATOR_ENABLED", "false").Equals("true", StringComparison.OrdinalIgnoreCase),

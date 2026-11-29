@@ -628,7 +628,8 @@ class Estimator:
                 {"role": "system", "content": SYSTEM_PROMPT},
                 {"role": "user", "content": _build_user_prompt(market)},
             ],
-            "temperature": self.config.ensemble_temperature,
+            "temperature": (self.config.custom_temperature
+                            if provider == "custom" else self.config.ensemble_temperature),
             "max_tokens": self.config.max_estimate_tokens,
             "response_format": {"type": "json_object"},
         }

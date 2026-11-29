@@ -25,6 +25,23 @@ class EvaluationMetricTests(unittest.TestCase):
         self.assertEqual(result["trades"], 1)
         self.assertEqual(result["resolved_trades"], 1)
         self.assertGreater(result["realized_pnl"], 0)
+        self.assertEqual(result["win_rate"], 1.0)
+        self.assertIsNotNone(result["brier_mean"])
+        self.assertEqual(result["category_pnl"], {"x": result["realized_pnl"]})
+
+    def test_replay_drawdown_never_negative_and_tracks_equity(self):
+        rows = [
+            {"condition_id": "w", "fair_probability": .9, "market_yes_price": .5,
+             "market_no_price": .5, "category": "x"},
+            {"record_type": "resolution", "condition_id": "w", "actual_outcome": 1},
+            {"condition_id": "l", "fair_probability": .9, "market_yes_price": .5,
+             "market_no_price": .5, "category": "x"},
+            {"record_type": "resolution", "condition_id": "l", "actual_outcome": 0},
+        ]
+        result = replay(rows, ReplayConfig(bankroll=100, min_edge=.1))
+        self.assertEqual(result["win_rate"], .5)
+        self.assertGreater(result["max_drawdown"], 0)
+        self.assertAlmostEqual(result["brier_mean"], (.01 + .81) / 2, places=4)
 
     def test_replay_rejects_edge_smaller_than_estimate_uncertainty(self):
         rows = [

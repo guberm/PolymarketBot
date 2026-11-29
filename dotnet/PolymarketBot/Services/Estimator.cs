@@ -653,7 +653,7 @@ public sealed class Estimator
                 new { role = "system", content = SystemPrompt },
                 new { role = "user",   content = userPrompt }
             },
-            temperature = _config.EnsembleTemperature,
+            temperature = provider == "custom" ? _config.CustomTemperature : _config.EnsembleTemperature,
             max_tokens = _config.MaxEstimateTokens,
             response_format = new { type = "json_object" },
         });

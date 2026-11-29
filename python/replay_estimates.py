@@ -37,7 +37,10 @@ def load_jsonl(path: Path) -> list[dict]:
 def replay(rows: list[dict], config: ReplayConfig) -> dict:
     bankroll = config.bankroll
     positions: dict[str, dict] = {}
-    trades = signals = risk_blocked = resolved = 0
+    trades = signals = risk_blocked = resolved = wins = 0
+    brier_sum = 0.0
+    equity_points = [bankroll]
+    category_pnl: dict[str, float] = {}
     expected_value = realized_pnl = max_exposure = 0.0
 
     for row in rows:
@@ -49,8 +52,13 @@ def replay(rows: list[dict], config: ReplayConfig) -> dict:
             won = (position["side"] == "YES") == (float(row.get("actual_outcome", 0)) == 1.0)
             payout = position["shares"] if won else 0.0
             bankroll += payout
-            realized_pnl += payout - position["size"]
+            pnl = payout - position["size"]
+            realized_pnl += pnl
             resolved += 1
+            wins += won
+            brier_sum += (position["fair"] - (1.0 if won else 0.0)) ** 2
+            category_pnl[position["category"]] = category_pnl.get(position["category"], 0.0) + pnl
+            equity_points.append(bankroll)
             continue
         if row.get("record_type", "evaluation") != "evaluation" or condition_id in positions:
             continue
@@ -92,11 +100,16 @@ def replay(rows: list[dict], config: ReplayConfig) -> dict:
 
         shares = size / price
         positions[condition_id] = {"side": side, "shares": shares, "size": size,
-                                   "category": category, "event": event}
+                                   "category": category, "event": event, "fair": fair}
         bankroll -= size
         trades += 1
         expected_value += edge * shares
         max_exposure = max(max_exposure, exposure + size)
+
+    peak, max_drawdown = bankroll, 0.0
+    for point in equity_points:
+        peak = max(peak, point)
+        max_drawdown = max(max_drawdown, peak - point)
 
     return {
         "evaluations": sum(row.get("record_type", "evaluation") == "evaluation" for row in rows),
@@ -107,6 +120,10 @@ def replay(rows: list[dict], config: ReplayConfig) -> dict:
         "max_exposure": round(max_exposure, 6),
         "expected_value": round(expected_value, 6),
         "realized_pnl": round(realized_pnl, 6),
+        "win_rate": round(wins / resolved, 4) if resolved else None,
+        "max_drawdown": round(max_drawdown, 6),
+        "brier_mean": round(brier_sum / resolved, 6) if resolved else None,
+        "category_pnl": {k: round(v, 6) for k, v in sorted(category_pnl.items())},
     }
 
 
