@@ -1356,6 +1356,7 @@ const CONFIG_SCHEMA = [
     { key: 'ensemble_size',        label: 'Ensemble Size',   ru: 'Размер ансамбля',  type: 'number', step: 1 },
     { key: 'ensemble_temperature', label: 'Temperature',     ru: 'Температура',      type: 'number', step: 0.1 },
     { key: 'custom_temperature', label: 'Custom Temperature', ru: 'Температура custom', type: 'number', step: 0.1 },
+    { key: 'weather_estimator_enabled', label: 'Weather GFS Estimator', ru: 'Погодный провайдер (GFS)', type: 'bool', default: false },
     { key: 'max_estimate_tokens',  label: 'Max Tokens',      ru: 'Макс. токенов',    type: 'number', step: 64 },
     { key: 'max_estimate_std',     label: 'Max Std Dev',     ru: 'Макс. разброс',    type: 'number', step: 0.01 },
     { key: 'max_cycle_api_cost_usd', label: 'Cycle API Budget $', ru: 'API бюджет цикла $', type: 'number', step: 0.05 },
