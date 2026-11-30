@@ -7,7 +7,7 @@ Priority (highest wins):
 """
 
 # Release version printed in the startup banner; bump together with the git tag.
-BOT_VERSION = "1.8.20"
+BOT_VERSION = "1.8.21"
 
 import json
 import os
