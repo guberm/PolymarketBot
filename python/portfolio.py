@@ -186,6 +186,7 @@ class Portfolio:
 
         # CLOB minimum: 5 tokens at the estimated executable BUY price.
         min_clob_usd = max(5.0 * execution_price, 1.0)
+        overridden = False
         if size_usd < min_clob_usd:
             # Min-size override: only on strong edges, never past available cash,
             # never past a quote-safety cap (a shrunk cap means a thin/risky book).
@@ -195,6 +196,7 @@ class Portfolio:
                     f"Min-size override: edge {edge:+.1%} >= {self.config.min_size_override_edge:.0%} — "
                     f"sizing ${size_usd:.2f} -> ${min_clob_usd:.2f} (CLOB minimum)")
                 size_usd = min_clob_usd
+                overridden = True
             else:
                 log.debug(f"Position ${size_usd:.2f} below CLOB minimum ${min_clob_usd:.2f} (5 tokens @ exec {execution_price:.3f})")
                 return None
@@ -220,6 +222,7 @@ class Portfolio:
             expected_value=round(size_usd * edge, 4),
             limit_price=limit_price,
             quote_age_seconds=quote_age_seconds,
+            min_size_overridden=overridden,
         )
 
     def _estimate_buy_execution_price(self, market_price: float) -> float:

@@ -72,6 +72,7 @@ class Signal:
     expected_value: float
     limit_price: float = 0.0  # Worst acceptable book level for the GTC order
     quote_age_seconds: float = 0.0
+    min_size_overridden: bool = False
 
 
 @dataclass

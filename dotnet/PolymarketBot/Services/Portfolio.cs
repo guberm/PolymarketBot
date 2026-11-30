@@ -189,6 +189,7 @@ public sealed class Portfolio
 
         // CLOB minimum: 5 tokens at the estimated executable BUY price.
         var minClobUsd = Math.Max(5.0 * executionPrice, 1.0);
+        var overridden = false;
         if (sizeUsd < minClobUsd)
         {
             // Min-size override: only on strong edges, never past available cash,
@@ -200,6 +201,7 @@ public sealed class Portfolio
                     "Min-size override: edge {Edge:+0.0%} ≥ {Threshold:P0} — sizing ${Size:F2} → ${Min:F2} (CLOB minimum)",
                     edge, _config.MinSizeOverrideEdge, sizeUsd, minClobUsd);
                 sizeUsd = minClobUsd;
+                overridden = true;
             }
             else
             {
@@ -231,6 +233,7 @@ public sealed class Portfolio
             ExpectedValue = Math.Round(sizeUsd * edge, 4),
             LimitPrice = limitPrice,
             QuoteAgeSeconds = quoteAgeSeconds,
+            MinSizeOverridden = overridden,
         };
     }
 

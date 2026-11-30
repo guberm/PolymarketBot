@@ -90,6 +90,7 @@ class SignalUncertaintyTests(unittest.TestCase):
         signal = portfolio.generate_signal(self._cheap_market(), estimate)
         self.assertIsNotNone(signal)
         self.assertAlmostEqual(signal.position_size_usd, 2.00, places=2)
+        self.assertTrue(signal.min_size_overridden)
 
     def test_min_size_override_does_not_fire_below_threshold(self):
         portfolio = Portfolio(BotConfig(

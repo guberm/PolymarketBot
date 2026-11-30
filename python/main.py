@@ -916,7 +916,12 @@ def main():
                 # The estimate may take tens of seconds. Re-price the provisional
                 # signal from the current ask book and reject stale/thin books.
                 token_id = market.token_id_yes if signal_obj.side == Side.YES else market.token_id_no
-                execution_quote = scanner.get_buy_quote(token_id, signal_obj.position_size_usd)
+                override_max_age = (
+                    config.stale_book_override_age_seconds if signal_obj.min_size_overridden else None
+                )
+                execution_quote = scanner.get_buy_quote(
+                    token_id, signal_obj.position_size_usd, max_age_seconds=override_max_age
+                )
                 if execution_quote is None:
                     log.info(f"  [{i}/{len(eligible)}] SKIP (fresh CLOB book unavailable)")
                     if con:

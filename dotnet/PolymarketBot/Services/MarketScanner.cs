@@ -382,9 +382,9 @@ public sealed class MarketScanner
     }
 
     public async Task<ExecutionQuote?> GetBuyQuoteAsync(
-        string tokenId, double amountUsd, CancellationToken ct = default)
+        string tokenId, double amountUsd, CancellationToken ct = default, double? maxAgeSeconds = null)
     {
-        var book = await GetOrderBookAsync(tokenId, ct);
+        var book = await GetOrderBookAsync(tokenId, ct, maxAgeSeconds);
         if (book is null) return null;
         var quote = ExecutionPricing.CalculateBuy(book.Value.Asks, amountUsd);
         return quote with { TimestampMs = book.Value.TimestampMs, AgeSeconds = book.Value.AgeSeconds };
@@ -430,7 +430,7 @@ public sealed class MarketScanner
     }
 
     private async Task<(List<BookLevel> Bids, List<BookLevel> Asks, long TimestampMs, double AgeSeconds)?>
-        GetOrderBookAsync(string tokenId, CancellationToken ct)
+        GetOrderBookAsync(string tokenId, CancellationToken ct, double? maxAgeSeconds = null)
     {
         try
         {
@@ -445,10 +445,11 @@ public sealed class MarketScanner
             var ageSeconds = timestampMs > 0
                 ? Math.Max(0, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() - timestampMs) / 1000.0
                 : 0;
-            if (timestampMs > 0 && ageSeconds > _config.MaxQuoteAgeSeconds)
+            var maxAge = maxAgeSeconds ?? _config.MaxQuoteAgeSeconds;
+            if (timestampMs > 0 && ageSeconds > maxAge)
             {
                 _log.LogWarning("Stale CLOB book for {Token} age={Age:F1}s > {Max:F1}s",
-                    tokenId[..Math.Min(20, tokenId.Length)], ageSeconds, _config.MaxQuoteAgeSeconds);
+                    tokenId[..Math.Min(20, tokenId.Length)], ageSeconds, maxAge);
                 return null;
             }
             return (bids, asks, timestampMs, ageSeconds);

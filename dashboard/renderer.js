@@ -1384,6 +1384,7 @@ const CONFIG_SCHEMA = [
   { section: 'SIZING & RISK', ru: 'РАЗМЕРЫ И РИСКИ', fields: [
     { key: 'kelly_fraction',            label: 'Kelly Fraction',    ru: 'Доля Келли',           type: 'number', step: 0.05 },
     { key: 'min_size_override_edge',            label: 'Min Size Override Edge',    ru: 'Override минимума (edge)',           type: 'number', step: 0.05 },
+    { key: 'stale_book_override_age_seconds',            label: 'Override Stale Book (sec)',    ru: 'Override: возраст книги (сек)',           type: 'number', step: 0.05 },
     { key: 'min_edge',                  label: 'Min Edge',          ru: 'Мин. преимущество',    type: 'number', step: 0.01 },
     { key: 'uncertainty_edge_multiplier', label: 'Uncertainty × Std Dev', ru: 'Запас × разброс', type: 'number', step: 0.1, default: 1.0 },
     { key: 'min_trade_usd',            label: 'Min Trade ($)',     ru: 'Мин. сделка ($)',      type: 'number', step: 0.1 },

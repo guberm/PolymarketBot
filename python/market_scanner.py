@@ -299,8 +299,10 @@ class MarketScanner:
             log.debug(f"Failed to get price for {token_id[:20]}...: {e}")
             return None
 
-    def get_buy_quote(self, token_id: str, amount_usd: float) -> Optional[ExecutionQuote]:
-        book = self._get_order_book(token_id)
+    def get_buy_quote(
+        self, token_id: str, amount_usd: float, max_age_seconds: Optional[float] = None
+    ) -> Optional[ExecutionQuote]:
+        book = self._get_order_book(token_id, max_age_seconds)
         if book is None:
             return None
         _, asks, timestamp_ms, age_seconds = book
@@ -353,7 +355,7 @@ class MarketScanner:
         )
 
     def _get_order_book(
-        self, token_id: str
+        self, token_id: str, max_age_seconds: Optional[float] = None
     ) -> Optional[tuple[list[BookLevel], list[BookLevel], int, float]]:
         try:
             resp = self.session.get(
@@ -367,10 +369,11 @@ class MarketScanner:
             asks = self._parse_book_levels(data.get("asks", []))
             timestamp_ms = self._parse_timestamp_ms(data.get("timestamp", 0))
             age_seconds = max(0.0, time.time() - timestamp_ms / 1000.0) if timestamp_ms else 0.0
-            if timestamp_ms and age_seconds > self.config.max_quote_age_seconds:
+            max_age = max_age_seconds if max_age_seconds is not None else self.config.max_quote_age_seconds
+            if timestamp_ms and age_seconds > max_age:
                 log.warning(
                     f"Stale CLOB book for {token_id[:20]}... age={age_seconds:.1f}s "
-                    f"> {self.config.max_quote_age_seconds:.1f}s"
+                    f"> {max_age:.1f}s"
                 )
                 return None
             return bids, asks, timestamp_ms, age_seconds

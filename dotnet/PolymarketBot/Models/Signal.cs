@@ -13,4 +13,5 @@ public sealed class Signal
     public double ExpectedValue { get; init; }
     public double LimitPrice { get; init; }
     public double QuoteAgeSeconds { get; init; }
+    public bool MinSizeOverridden { get; init; }
 }

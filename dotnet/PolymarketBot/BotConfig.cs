@@ -92,6 +92,9 @@ public sealed class BotConfig
     // 2026-11-30: +5-7% signals kept dying as TOO SMALL on a $7 bankroll).
     // 0 = disabled.
     public double MinSizeOverrideEdge { get; init; } = 0.0;
+    // Book-age limit for min-size-override trades: thin books update slower than
+    // MaxQuoteAgeSeconds, and a limit BUY self-protects against price drift.
+    public double StaleBookOverrideAgeSeconds { get; init; } = 45.0;
     public int MaxEstimateTokens { get; init; } = 1024;
     public double MaxEstimateStd { get; init; } = 0.10;
     public bool WeatherEstimatorEnabled { get; init; } = false;
@@ -255,6 +258,7 @@ public sealed class BotConfig
             EnsembleTemperature = double.Parse(Cfg("ensemble_temperature", "ENSEMBLE_TEMPERATURE", "0.7")),
             CustomTemperature = double.Parse(Cfg("custom_temperature", "CUSTOM_TEMPERATURE", "0.3")),
             MinSizeOverrideEdge = double.Parse(Cfg("min_size_override_edge", "MIN_SIZE_OVERRIDE_EDGE", "0.0")),
+            StaleBookOverrideAgeSeconds = double.Parse(Cfg("stale_book_override_age_seconds", "STALE_BOOK_OVERRIDE_AGE_SECONDS", "45.0")),
             MaxEstimateTokens = int.Parse(Cfg("max_estimate_tokens", "MAX_ESTIMATE_TOKENS", "1024")),
             MaxEstimateStd = double.Parse(Cfg("max_estimate_std", "MAX_ESTIMATE_STD", "0.10")),
             WeatherEstimatorEnabled = Cfg("weather_estimator_enabled", "WEATHER_ESTIMATOR_ENABLED", "false").Equals("true", StringComparison.OrdinalIgnoreCase),

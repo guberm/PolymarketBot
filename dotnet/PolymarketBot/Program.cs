@@ -1156,7 +1156,8 @@ while (!cts.Token.IsCancellationRequested)
             // AI estimation may take tens of seconds. Validate the candidate
             // against a fresh, full-size executable ask quote before risk/execution.
             var tokenId = signal.Side == Side.YES ? market.TokenIdYes : market.TokenIdNo;
-            var executionQuote = await scanner.GetBuyQuoteAsync(tokenId, signal.PositionSizeUsd, cts.Token);
+            var maxBookAge = signal.MinSizeOverridden ? config.StaleBookOverrideAgeSeconds : (double?)null;
+            var executionQuote = await scanner.GetBuyQuoteAsync(tokenId, signal.PositionSizeUsd, cts.Token, maxBookAge);
             if (!executionQuote.HasValue)
             {
                 log.LogInformation("  {Idx} SKIP (fresh CLOB book unavailable)", idx);
