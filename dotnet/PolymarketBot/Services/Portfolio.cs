@@ -194,8 +194,11 @@ public sealed class Portfolio
         {
             // Min-size override: only on strong edges, never past available cash,
             // never past a quote-safety cap (a shrunk cap means a thin/risky book).
+            // The cap may legitimately be the previous (already-overridden) size on the
+            // VWAP reprice path — only refuse when it would actually constrain the minimum.
             if (_config.MinSizeOverrideEdge > 0 && edge >= _config.MinSizeOverrideEdge - 1e-9
-                && minClobUsd <= Bankroll && !sizeCapUsd.HasValue)
+                && minClobUsd <= Bankroll
+                && (!sizeCapUsd.HasValue || minClobUsd <= sizeCapUsd.Value))
             {
                 _log.LogInformation(
                     "Min-size override: edge {Edge:+0.0%} ≥ {Threshold:P0} — sizing ${Size:F2} → ${Min:F2} (CLOB minimum)",

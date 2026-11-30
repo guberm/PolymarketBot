@@ -190,8 +190,11 @@ class Portfolio:
         if size_usd < min_clob_usd:
             # Min-size override: only on strong edges, never past available cash,
             # never past a quote-safety cap (a shrunk cap means a thin/risky book).
+            # The cap may legitimately be the previous (already-overridden) size on the
+            # VWAP reprice path — only refuse when it would actually constrain the minimum.
             if (self.config.min_size_override_edge > 0 and edge >= self.config.min_size_override_edge - 1e-9
-                    and min_clob_usd <= self.bankroll and size_cap_usd is None):
+                    and min_clob_usd <= self.bankroll
+                    and (size_cap_usd is None or min_clob_usd <= size_cap_usd)):
                 log.info(
                     f"Min-size override: edge {edge:+.1%} >= {self.config.min_size_override_edge:.0%} — "
                     f"sizing ${size_usd:.2f} -> ${min_clob_usd:.2f} (CLOB minimum)")

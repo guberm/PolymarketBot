@@ -100,6 +100,37 @@ class SignalUncertaintyTests(unittest.TestCase):
         estimate = Estimate("cheap", "Cheap?", .43, [.41, .45], .0, "")
         self.assertIsNone(portfolio.generate_signal(self._cheap_market(), estimate))
 
+    def test_reprice_keeps_override_when_cap_allows_clob_min(self):
+        # VWAP reprice path: the previous (overridden) size is passed as the cap.
+        # A cap that still covers the CLOB minimum must NOT disable the override
+        # (Lisnard regression: "edge disappeared at VWAP" on an edge that held).
+        portfolio = Portfolio(BotConfig(
+            initial_bankroll=80, min_edge=.02, entry_price_buffer=0,
+            uncertainty_edge_multiplier=1, min_size_override_edge=.05,
+        ))
+        estimate = Estimate("cheap", "Cheap?", .45, [.43, .47], .0, "")
+        signal = portfolio.generate_signal(self._cheap_market(), estimate)
+        self.assertIsNotNone(signal)
+        self.assertTrue(signal.min_size_overridden)
+        # Better VWAP 0.38: edge 7% >= 5%, min CLOB $1.90 <= cap $2.00 -> override holds
+        repriced = portfolio.reprice_signal(signal, .38, .38)
+        self.assertIsNotNone(repriced)
+        self.assertTrue(repriced.min_size_overridden)
+        self.assertAlmostEqual(repriced.position_size_usd, 1.90, places=2)
+
+    def test_reprice_drops_signal_when_edge_decays_at_worse_vwap(self):
+        # The VWAP recheck must still drop the trade when the executable price
+        # eats the override threshold (existing protection stays intact).
+        portfolio = Portfolio(BotConfig(
+            initial_bankroll=80, min_edge=.02, entry_price_buffer=0,
+            uncertainty_edge_multiplier=1, min_size_override_edge=.05,
+        ))
+        estimate = Estimate("cheap", "Cheap?", .45, [.43, .47], .0, "")
+        signal = portfolio.generate_signal(self._cheap_market(), estimate)
+        self.assertIsNotNone(signal)
+        # Worse VWAP 0.41: edge 4% < 5% threshold -> no trade
+        self.assertIsNone(portfolio.reprice_signal(signal, .41, .41))
+
     def test_kelly_sizing_uses_conservative_probability(self):
         portfolio = Portfolio(BotConfig(
             initial_bankroll=100,
