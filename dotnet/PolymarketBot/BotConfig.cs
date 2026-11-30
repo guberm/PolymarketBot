@@ -87,6 +87,11 @@ public sealed class BotConfig
     // custom provider runs hotter than the rest and flips bimodally (excluded by
     // the consensus filter most cycles) — a lower temperature stabilises it.
     public double CustomTemperature { get; init; } = 0.3;
+    // When Kelly sizes below the 5-token CLOB minimum but the edge clears this
+    // threshold, size the position UP to the CLOB minimum (user risk decision
+    // 2026-11-30: +5-7% signals kept dying as TOO SMALL on a $7 bankroll).
+    // 0 = disabled.
+    public double MinSizeOverrideEdge { get; init; } = 0.0;
     public int MaxEstimateTokens { get; init; } = 1024;
     public double MaxEstimateStd { get; init; } = 0.10;
     public bool WeatherEstimatorEnabled { get; init; } = false;
@@ -249,6 +254,7 @@ public sealed class BotConfig
             EnsembleSize = int.Parse(Cfg("ensemble_size", "ENSEMBLE_SIZE", "3")),
             EnsembleTemperature = double.Parse(Cfg("ensemble_temperature", "ENSEMBLE_TEMPERATURE", "0.7")),
             CustomTemperature = double.Parse(Cfg("custom_temperature", "CUSTOM_TEMPERATURE", "0.3")),
+            MinSizeOverrideEdge = double.Parse(Cfg("min_size_override_edge", "MIN_SIZE_OVERRIDE_EDGE", "0.0")),
             MaxEstimateTokens = int.Parse(Cfg("max_estimate_tokens", "MAX_ESTIMATE_TOKENS", "1024")),
             MaxEstimateStd = double.Parse(Cfg("max_estimate_std", "MAX_ESTIMATE_STD", "0.10")),
             WeatherEstimatorEnabled = Cfg("weather_estimator_enabled", "WEATHER_ESTIMATOR_ENABLED", "false").Equals("true", StringComparison.OrdinalIgnoreCase),

@@ -191,9 +191,22 @@ public sealed class Portfolio
         var minClobUsd = Math.Max(5.0 * executionPrice, 1.0);
         if (sizeUsd < minClobUsd)
         {
-            _log.LogInformation("Position ${Size:F2} below CLOB minimum ${Min:F2} (5 tokens @ exec {Price:F3})",
-                sizeUsd, minClobUsd, executionPrice);
-            return null;
+            // Min-size override: only on strong edges, never past available cash,
+            // never past a quote-safety cap (a shrunk cap means a thin/risky book).
+            if (_config.MinSizeOverrideEdge > 0 && edge >= _config.MinSizeOverrideEdge - 1e-9
+                && minClobUsd <= Bankroll && !sizeCapUsd.HasValue)
+            {
+                _log.LogInformation(
+                    "Min-size override: edge {Edge:+0.0%} ≥ {Threshold:P0} — sizing ${Size:F2} → ${Min:F2} (CLOB minimum)",
+                    edge, _config.MinSizeOverrideEdge, sizeUsd, minClobUsd);
+                sizeUsd = minClobUsd;
+            }
+            else
+            {
+                _log.LogInformation("Position ${Size:F2} below CLOB minimum ${Min:F2} (5 tokens @ exec {Price:F3})",
+                    sizeUsd, minClobUsd, executionPrice);
+                return null;
+            }
         }
 
         if (_config.LiveTrading && !_config.AllowUnsafeRisk && Bankroll > 0 &&

@@ -187,8 +187,17 @@ class Portfolio:
         # CLOB minimum: 5 tokens at the estimated executable BUY price.
         min_clob_usd = max(5.0 * execution_price, 1.0)
         if size_usd < min_clob_usd:
-            log.debug(f"Position ${size_usd:.2f} below CLOB minimum ${min_clob_usd:.2f} (5 tokens @ exec {execution_price:.3f})")
-            return None
+            # Min-size override: only on strong edges, never past available cash,
+            # never past a quote-safety cap (a shrunk cap means a thin/risky book).
+            if (self.config.min_size_override_edge > 0 and edge >= self.config.min_size_override_edge - 1e-9
+                    and min_clob_usd <= self.bankroll and size_cap_usd is None):
+                log.info(
+                    f"Min-size override: edge {edge:+.1%} >= {self.config.min_size_override_edge:.0%} — "
+                    f"sizing ${size_usd:.2f} -> ${min_clob_usd:.2f} (CLOB minimum)")
+                size_usd = min_clob_usd
+            else:
+                log.debug(f"Position ${size_usd:.2f} below CLOB minimum ${min_clob_usd:.2f} (5 tokens @ exec {execution_price:.3f})")
+                return None
 
         if (self.config.live_trading and not self.config.allow_unsafe_risk and self.bankroll > 0
                 and min_clob_usd > self.bankroll * self.config.max_live_order_bankroll_pct):

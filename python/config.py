@@ -138,6 +138,7 @@ class BotConfig:
     ensemble_size: int = 3
     ensemble_temperature: float = 0.7
     custom_temperature: float = 0.3   # custom provider flips bimodally — run it cooler
+    min_size_override_edge: float = 0.0   # >0: size up to CLOB min when edge clears this
     max_estimate_tokens: int = 1024
     max_estimate_std: float = 0.10
     llm_cost_tracking_enabled: bool = True
@@ -291,7 +292,8 @@ class BotConfig:
             azure_openai_api_version=get("azure_openai_api_version", "2024-02-01"),
             ensemble_size=get("ensemble_size", 3),
             ensemble_temperature=get("ensemble_temperature", 0.7),
-            custom_temperature=get("custom_temperature", 0.3),
+            custom_temperature=float(get("custom_temperature", 0.3)),
+            min_size_override_edge=float(get("min_size_override_edge", 0.0)),
             max_estimate_tokens=get("max_estimate_tokens", 1024),
             max_estimate_std=get("max_estimate_std", 0.10),
             llm_cost_tracking_enabled=get("llm_cost_tracking_enabled", True),

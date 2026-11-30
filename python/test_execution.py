@@ -67,6 +67,38 @@ class SignalUncertaintyTests(unittest.TestCase):
 
         self.assertIsNone(portfolio.generate_signal(self._market(), estimate))
 
+    @staticmethod
+    def _cheap_market() -> MarketInfo:
+        m = SignalUncertaintyTests._market()
+        return MarketInfo(
+            condition_id=m.condition_id, question=m.question, slug=m.slug,
+            outcome_yes_price=.40, outcome_no_price=.60,
+            token_id_yes=m.token_id_yes, token_id_no=m.token_id_no,
+            liquidity=m.liquidity, volume=m.volume, volume_24hr=m.volume_24hr,
+            best_bid=.39, best_ask=.40, spread=.01, end_date="",
+            category="test", event_title="test", description="",
+        )
+
+    def test_min_size_override_sizes_up_to_clob_min_on_strong_edge(self):
+        # kelly(0.45 @ 0.40) = 8.3% raw; x0.15 x $80 = $1.00 — above MinTrade,
+        # below the $2.00 CLOB minimum; edge 5% clears the override threshold.
+        portfolio = Portfolio(BotConfig(
+            initial_bankroll=80, min_edge=.02, entry_price_buffer=0,
+            uncertainty_edge_multiplier=1, min_size_override_edge=.05,
+        ))
+        estimate = Estimate("cheap", "Cheap?", .45, [.43, .47], .0, "")
+        signal = portfolio.generate_signal(self._cheap_market(), estimate)
+        self.assertIsNotNone(signal)
+        self.assertAlmostEqual(signal.position_size_usd, 2.00, places=2)
+
+    def test_min_size_override_does_not_fire_below_threshold(self):
+        portfolio = Portfolio(BotConfig(
+            initial_bankroll=80, min_edge=.02, entry_price_buffer=0,
+            uncertainty_edge_multiplier=1, min_size_override_edge=.05,
+        ))
+        estimate = Estimate("cheap", "Cheap?", .43, [.41, .45], .0, "")
+        self.assertIsNone(portfolio.generate_signal(self._cheap_market(), estimate))
+
     def test_kelly_sizing_uses_conservative_probability(self):
         portfolio = Portfolio(BotConfig(
             initial_bankroll=100,
