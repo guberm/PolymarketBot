@@ -744,7 +744,7 @@ public sealed class MainForm : Form
     {
         var prop = typeof(Control).GetProperty("DoubleBuffered",
             System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
-        if (root is DataGridView or RichTextBox or FlowLayoutPanel || root is TableLayoutPanel)
+        if (root is DataGridView or RichTextBox or FlowLayoutPanel or Label or Panel || root is TableLayoutPanel)
             prop?.SetValue(root, true, null);
         foreach (Control c in root.Controls) EnableDoubleBuffer(c);
     }
