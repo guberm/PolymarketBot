@@ -1,6 +1,7 @@
 using System.Text.Json;
 
 using System.Globalization;
+using System.Text;
 
 namespace PolymarketDashboard;
 
@@ -1159,7 +1160,7 @@ public sealed class MainForm : Form
         {
             var low = series.Values.Min();
             var high = series.Values.Max();
-            var padding = Math.Max((high - low) * 0.15, Math.Abs(high) * 0.005, 0.05);
+            var padding = Math.Max(Math.Max((high - low) * 0.15, Math.Abs(high) * 0.005), 0.05);
             min = low - padding;
             max = high + padding;
         }
@@ -1420,7 +1421,7 @@ public sealed class MainForm : Form
             {
                 c.BackColor = Theme.Bg;
             }
-            if (c is Panel { BackColor: Color.Transparent }) { /* keep transparent */ }
+            if (c is Panel tp && tp.BackColor == Color.Transparent) { /* keep transparent */ }
             ApplyThemeRecursive(c);
         }
     }

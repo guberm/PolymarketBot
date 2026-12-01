@@ -1,3 +1,4 @@
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 
@@ -6,7 +7,7 @@ namespace PolymarketDashboard;
 /// <summary>File-backed UI settings (dashboard-settings.json) — same keys as Electron.</summary>
 public sealed class DashboardSettings
 {
-    private static string _settingsPath = "dashboard-settings.json";
+    private string _settingsPath = "dashboard-settings.json";
 
     private JsonObject _data = new();
 
