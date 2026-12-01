@@ -467,7 +467,8 @@ public sealed class ConfigDialog : Form
                     Font = Theme.Ui,
                     Text = StrVal(f),
                 };
-                var load = Widgets.MakeButton(I18n.T("loadModels"), async () =>
+                var load = new Widgets.FlatButton { Text = I18n.T("loadModels"), Success = false, Secondary = true, ForeColor = Theme.Text };
+                load.Click += async (_, _) =>
                 {
                     load.Text = "⟳";
                     load.Enabled = false;
@@ -489,7 +490,7 @@ public sealed class ConfigDialog : Form
                     var reset = new System.Windows.Forms.Timer { Interval = 2000 };
                     reset.Tick += (_, _) => { load.Text = I18n.T("loadModels"); load.Enabled = true; reset.Stop(); reset.Dispose(); };
                     reset.Start();
-                });
+                };
                 load.Location = new Point(combo.Right + Theme.BtnGap, inputTop - 2);
                 group.Controls.Add(combo);
                 group.Controls.Add(load);
