@@ -19,7 +19,7 @@ public sealed class ConfigDialog : Form
 
     public sealed record SectionDef(string Section, string Ru, FieldDef[] Fields);
 
-    private static readonly FieldDef[] F(params FieldDef[] defs) => defs;
+    private static FieldDef[] F(params FieldDef[] defs) => defs;
 
     public static readonly SectionDef[] Schema =
     [
