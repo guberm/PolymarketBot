@@ -193,11 +193,14 @@ log.LogInformation(new string('=', 60));
 if (console_)
 {
     Console.WriteLine($"\n{new string('=', 60)}");
-    Console.WriteLine($"  POLYMARKET BOT (.NET) — {mode} MODE");
+    Console.WriteLine($"  POLYMARKET BOT (.NET) v{AppVersion.BotVersion} — {mode} MODE");
     Console.WriteLine(
         $"  Config bankroll: ${config.InitialBankroll:F2} | Min edge: {config.MinEdge:P0} + {config.UncertaintyEdgeMultiplier:G}x std");
-    Console.WriteLine($"  Risk: {EffectiveMaxPositionPct(config):P0}/pos, {EffectiveMaxExposurePct(config):P0}/total, {EffectiveDailyStopLossPct(config):P0}/daily-SL");
+    Console.WriteLine($"  Risk: {EffectiveMaxPositionPct(config):P0}/pos, {EffectiveMaxExposurePct(config):P0}/total, {EffectiveDailyStopLossPct(config):P0}/daily-SL, dd={config.MaxDrawdownPct:P0}, kelly={config.KellyFraction:F2}");
+    Console.WriteLine($"  Caps: event {config.MaxEventExposurePct:P0}, category {config.MaxCategoryExposurePct:P0}, max {config.MaxConcurrentPositions} positions");
     Console.WriteLine($"  Scan: every {config.ScanIntervalMinutes}min, {config.MarketsPerCycle} markets/cycle");
+    var _ensLabel = config.MultiProvider ? $"multi x{config.EnsembleSize}" : config.AiProvider;
+    Console.WriteLine($"  AI: {_ensLabel} | Funder: {ShortAddr(config.PolymarketFunderAddress)}");
     Console.WriteLine($"{new string('=', 60)}\n");
 }
 
@@ -1447,6 +1450,12 @@ static MarketInfo BuildReviewMarket(Position pos)
 }
 
 // Single source of truth for the release version printed at startup; bump together with the git tag.
+internal static class Banner
+{
+    public static string ShortAddr(string? addr) =>
+        string.IsNullOrEmpty(addr) || addr.Length < 12 ? addr ?? "" : addr[..8] + "…" + addr[^6..];
+}
+
 internal static class AppVersion
 {
     public const string BotVersion = "1.8.21";
