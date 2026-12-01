@@ -1,5 +1,7 @@
 using System.Text.Json;
 
+using System.Globalization;
+
 namespace PolymarketDashboard;
 
 /// <summary>Native WinForms shell — full port of the Electron dashboard layout:
