@@ -171,7 +171,7 @@ public static class I18n
     {
         var culture = lang == "ru" ? "ru-RU" : "en-US";
         return DateTimeOffset.FromUnixTimeSeconds((long)ts)
-            .ToLocalTime().ToString("MMM d, HH:mm", new CultureInfo(culture));
+            .LocalDateTime.ToString("MMM d, HH:mm", new CultureInfo(culture));
     }
 
     public static string FmtTimeShort(double ts) =>

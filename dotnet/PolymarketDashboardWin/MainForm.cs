@@ -245,7 +245,7 @@ public sealed class MainForm : Form
         };
     }
 
-    private void BuildLeftColumn(SplitContainer parentPanel)
+    private void BuildLeftColumn(Control parentPanel)
     {
         var left = new SplitContainer
         {
@@ -405,7 +405,7 @@ public sealed class MainForm : Form
         card.Body.Controls.Add(_tradesGrid);
     }
 
-    private void BuildRightColumn(SplitContainer parentPanel)
+    private void BuildRightColumn(Control parentPanel)
     {
         var right = new SplitContainer
         {
