@@ -131,7 +131,7 @@ public sealed class MainForm : Form
         // re-add header controls now that buttons exist
         _headerRight.Controls.Clear();
         _headerRight.Controls.AddRange([_lastUpdated, _langBtn, _themeBtn, _notifications.Bell, _configBtn, _startStopBtn]);
-        _lastUpdated.TextChanged += (_, _) => PositionHeaderRight();
+        _lastUpdated.SizeChanged += (_, _) => PositionHeaderRight();
         PositionHeaderRight();
 
         // dock order (reverse of add order): header topmost, stats below, split fills
@@ -368,6 +368,7 @@ public sealed class MainForm : Form
                 RenderHistoryChart();
             }, mode == _historyMode ? "accent" : "ghost");
             tab.AutoSize = false;
+            tab.MinimumSize = new Size(0, 24);
             tab.Size = new Size(86, 24);
             _historyTabs[i] = tab;
             tabs.Controls.Add(tab);
