@@ -342,7 +342,7 @@ public sealed class ConfigDialog : Form
         var group = new Panel
         {
             BackColor = Theme.Bg1,
-            Width = width,
+            Width = Math.Max(width, 340),
             Height = 54,
             Margin = new Padding(0),
             Padding = new Padding(Theme.PadS),
@@ -369,7 +369,8 @@ public sealed class ConfigDialog : Form
                 var cb = new CheckBox
                 {
                     AutoSize = true,
-                    Location = new Point(width - 24 - Theme.PadS, Theme.PadS + 2),
+                    Location = new Point(340 - 24 - Theme.PadS, Theme.PadS + 2),
+                    Anchor = AnchorStyles.Top | AnchorStyles.Right,
                     Checked = BoolVal(f),
                 };
                 if (f.Danger)
@@ -392,7 +393,8 @@ public sealed class ConfigDialog : Form
                 {
                     DropDownStyle = ComboBoxStyle.DropDownList,
                     Location = new Point(Theme.PadS, inputTop),
-                    Width = width - Theme.PadS * 2,
+                    Width = 340 - Theme.PadS * 2,
+                    Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right,
                     Height = inputHeight,
                     Font = Theme.Ui,
                 };
@@ -411,7 +413,8 @@ public sealed class ConfigDialog : Form
                 {
                     DropDownStyle = ComboBoxStyle.DropDownList,
                     Location = new Point(Theme.PadS, inputTop),
-                    Width = width - Theme.PadS * 2,
+                    Width = 340 - Theme.PadS * 2,
+                    Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right,
                     Font = Theme.Ui,
                 };
                 foreach (var (value, labelEn) in f.Options ?? [])
@@ -445,7 +448,8 @@ public sealed class ConfigDialog : Form
                 var tb = new TextBox
                 {
                     Location = new Point(Theme.PadS, inputTop),
-                    Width = width - Theme.PadS * 3 - 72,
+                    Width = 340 - Theme.PadS * 3 - 72,
+                    Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right,
                     Text = StrVal(f),
                     Font = Theme.Ui,
                 };
@@ -455,7 +459,8 @@ public sealed class ConfigDialog : Form
                     dlg.Filter = "VPN configurations (*.conf;*.ovpn)|*.conf;*.ovpn|All files (*.*)|*.*";
                     if (dlg.ShowDialog(this) == DialogResult.OK) tb.Text = dlg.FileName;
                 });
-                browse.Location = new Point(tb.Right + Theme.BtnGap, inputTop - 2);
+                browse.Location = new Point(340 - browse.Width - Theme.PadS, inputTop - 2);
+                browse.Anchor = AnchorStyles.Top | AnchorStyles.Right;
                 group.Controls.Add(tb);
                 group.Controls.Add(browse);
                 _inputs[f.Key] = tb;
@@ -467,7 +472,8 @@ public sealed class ConfigDialog : Form
                 {
                     DropDownStyle = ComboBoxStyle.DropDown,
                     Location = new Point(Theme.PadS, inputTop),
-                    Width = width - Theme.PadS * 3 - 72,
+                    Width = 340 - Theme.PadS * 3 - 72,
+                    Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right,
                     Font = Theme.Ui,
                     Text = StrVal(f),
                 };
@@ -495,7 +501,8 @@ public sealed class ConfigDialog : Form
                     reset.Tick += (_, _) => { load.Text = I18n.T("loadModels"); load.Enabled = true; reset.Stop(); reset.Dispose(); };
                     reset.Start();
                 };
-                load.Location = new Point(combo.Right + Theme.BtnGap, inputTop - 2);
+                load.Location = new Point(340 - load.Width - Theme.PadS, inputTop - 2);
+                load.Anchor = AnchorStyles.Top | AnchorStyles.Right;
                 group.Controls.Add(combo);
                 group.Controls.Add(load);
                 _inputs[f.Key] = combo;
@@ -506,7 +513,8 @@ public sealed class ConfigDialog : Form
                 var tb = new TextBox
                 {
                     Location = new Point(Theme.PadS, inputTop),
-                    Width = width - Theme.PadS * 3 - 34,
+                    Width = 340 - Theme.PadS * 3 - 34,
+                    Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right,
                     Font = Theme.Ui,
                     UseSystemPasswordChar = true,
                     Text = StrVal(f),
@@ -536,7 +544,8 @@ public sealed class ConfigDialog : Form
                 var tb = new TextBox
                 {
                     Location = new Point(Theme.PadS, inputTop),
-                    Width = width - Theme.PadS * 2,
+                    Width = 340 - Theme.PadS * 2,
+                    Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right,
                     Font = Theme.Ui,
                     Text = StrVal(f),
                 };

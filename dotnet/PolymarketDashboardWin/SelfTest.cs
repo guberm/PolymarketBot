@@ -128,11 +128,11 @@ public static class SelfTest
         // ── notificationFromLog ────────────────────────────────────────
         DashboardModel.Notification? Make(string level, string message) =>
             DashboardModel.NotificationFromLog(new DashboardModel.LogEntry("2026-12-01T10:00:00Z", level, message, baseTs));
-        Check("notify: error level", Make("ERROR", "boom")!.Kind == "error");
-        Check("notify: trade ok", Make("INFO", "TRADE OK: 1.5 @ 0.42")!.Kind == "trade");
-        Check("notify: vpn ready", Make("INFO", "[VPN] Tunnel ready. Bot external IP: 1.2.3.4")!.Kind == "vpn");
-        Check("notify: risk block", Make("INFO", "Risk BLOCK: exposure")!.Kind == "risk");
-        Check("notify: wallet flow", Make("INFO", "Wallet-flow shadow: 2 trades")!.Kind == "wallet_flow");
+        Check("notify: error level", Make("ERROR", "boom") is { } e && e.Kind == "error");
+        Check("notify: trade ok", Make("INFO", "TRADE OK: 1.5 @ 0.42") is { } t && t.Kind == "trade");
+        Check("notify: vpn ready", Make("INFO", "[VPN] Tunnel ready. Bot external IP: 1.2.3.4") is { } v && v.Kind == "vpn");
+        Check("notify: risk block", Make("INFO", "PORTFOLIO DEAD: exposure over limit") is { } r && r.Kind == "risk");
+        Check("notify: wallet flow", Make("INFO", "Wallet-flow shadow: 2 trades") is { } w && w.Kind == "wallet_flow");
         Check("notify: null for chatter", Make("INFO", "Cycle 5: 0 trades") == null);
 
         // ── appendNotification / read state ────────────────────────────

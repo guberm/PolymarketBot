@@ -938,8 +938,10 @@ public sealed class MainForm : Form
         public ExitRow(string reason, int count, double pct)
         {
             Height = 30;
-            Dock = DockStyle.Top;
+            Width = 320;
             BackColor = Color.Transparent;
+            ParentChanged += (_, _) => Stretch();
+            Resize += (_, _) => Invalidate();
             var label = new Label
             {
                 Text = I18n.ExitLabel(reason),
@@ -974,6 +976,17 @@ public sealed class MainForm : Form
                 using var fillBrush = new SolidBrush(Theme.FromHex(I18n.ExitColor(reason)));
                 e.Graphics.FillRectangle(fillBrush, track.X, track.Y, fillW, track.Height);
             };
+        }
+
+        private void Stretch()
+        {
+            if (Parent is { } p)
+            {
+                Width = Math.Max(120, p.ClientSize.Width - Theme.PadS * 2);
+                p.Resize -= Stretch;
+                p.Resize += Stretch;
+                Invalidate();
+            }
         }
     }
 

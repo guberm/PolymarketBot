@@ -20,7 +20,7 @@ public static class Widgets
             FlatStyle = FlatStyle.Flat;
             FlatAppearance.BorderSize = 0;
             Height = Theme.ControlH;
-            Margin = new Padding(0);
+            Margin = new Padding(0, 0, Theme.BtnGap, 0); // spacing between buttons — user requirement
             Padding = new Padding(Theme.PadM, 0, Theme.PadM, 0);
             MinimumSize = new Size(64, Theme.ControlH);
             AutoSize = true; // grows with text, height pinned by MinimumSize
