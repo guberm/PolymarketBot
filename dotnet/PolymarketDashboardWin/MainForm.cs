@@ -1201,13 +1201,23 @@ public sealed class MainForm : Form
                 Location = new Point(panel.Width - 60, 3),
             };
             panel.Controls.AddRange([name, sub, stateLabel, probLabel]);
-            panel.Resize += (_, _) =>
-            {
-                stateLabel.Left = Math.Max(0, panel.Width - 150);
-                probLabel.Left = Math.Max(stateLabel.Right + 2, panel.Width - 60);
-            };
             _providerList.Controls.Add(panel);
         }
+
+        void LayoutProviderRows()
+        {
+            foreach (Control row in _providerList.Controls.OfType<Panel>())
+            {
+                if (row.Controls.Count < 4) continue;
+                row.Width = Math.Max(80, _providerList.ClientSize.Width - Theme.PadS * 2);
+                var state = row.Controls[2];
+                var prob = row.Controls[3];
+                state.Left = Math.Max(0, row.Width - 150);
+                prob.Left = Math.Max(state.Right + 2, row.Width - 60);
+            }
+        }
+        _providerList.Resize += (_, _) => LayoutProviderRows();
+        LayoutProviderRows();
 
         bool Bool(string key) => DashboardModel.TryGet(_config, key, out var el) && el.ValueKind == JsonValueKind.True;
         double Num(string key, double def) => DashboardModel.TryGet(_config, key, out var el) && el.ValueKind == JsonValueKind.Number
