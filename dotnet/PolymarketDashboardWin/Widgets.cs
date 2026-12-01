@@ -442,7 +442,7 @@ public static class DarkControls
             using var bgBrush = new SolidBrush(_checked ? Theme.Blue2 : Theme.Bg3);
             using var path = Widgets.Rounded(box, 3);
             g.FillPath(bgBrush, path);
-            using var border = new Pen(_checked ? Theme.Blue : Theme.Border2);
+            using var border = new Pen(_checked ? Theme.Blue : Theme.Text3);
             g.DrawPath(border, path);
             if (_checked)
                 TextRenderer.DrawText(g, "✓", Font,

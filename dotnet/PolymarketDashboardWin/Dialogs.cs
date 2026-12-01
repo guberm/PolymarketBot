@@ -100,6 +100,9 @@ public sealed class StartDialog : Form
     {
         var live = DashboardModel.TryGet(_config, "live_trading", out var lt) && lt.ValueKind == JsonValueKind.True;
         _liveWarning.Visible = live;
+        // shrink the dialog when the LIVE section is hidden — no dead space
+        ClientSize = new Size(430, live ? 320 : 240);
+        _confirm.Location = new Point(Theme.PadM, ClientSize.Height - _confirm.Height - Theme.PadM);
         _liveConfirm.Checked = false;
         if (live)
         {
