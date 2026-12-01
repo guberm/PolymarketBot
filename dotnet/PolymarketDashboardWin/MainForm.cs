@@ -131,6 +131,7 @@ public sealed class MainForm : Form
         // re-add header controls now that buttons exist
         _headerRight.Controls.Clear();
         _headerRight.Controls.AddRange([_lastUpdated, _langBtn, _themeBtn, _notifications.Bell, _configBtn, _startStopBtn]);
+        _lastUpdated.TextChanged += (_, _) => PositionHeaderRight();
         PositionHeaderRight();
 
         // dock order (reverse of add order): header topmost, stats below, split fills
@@ -508,6 +509,7 @@ public sealed class MainForm : Form
                 if (narrow)
                 {
                     logBtns[i].AutoSize = false;
+                    logBtns[i].MinimumSize = new Size(30, 26);
                     logBtns[i].Size = new Size(34, 26);
                     logBtns[i].Text = icons[i];
                 }
@@ -576,6 +578,7 @@ public sealed class MainForm : Form
         void Layout()
         {
             count.Location = new Point(card._titleLabel.Right + Theme.PadS, Theme.PadXs + 3);
+            if (trailing.Height > card.Header.Height) trailing.Height = card.Header.Height;
             trailing.Location = new Point(card.Header.Width - trailing.Width - Theme.PadM,
                 Math.Max(0, (card.Header.Height - trailing.Height) / 2));
         }
@@ -1016,9 +1019,10 @@ public sealed class MainForm : Form
             {
                 if (Width < 175)
                 {
-                    // compact: "n (pct%)" in one label, no bar — nothing can overflow
+                    // compact: "n (pct%)" in one label, reason label shrinks first
                     countLabel.Text = $"{count} ({pct * 100:0}%)";
-                    countLabel.Location = new Point(Math.Min(Width - countLabel.Width - 2, label.Right + 2), 0);
+                    label.Width = Math.Max(30, Width - countLabel.Width - 8);
+                    countLabel.Location = new Point(label.Right + 2, 0);
                     pctLabel.Visible = false;
                 }
                 else
