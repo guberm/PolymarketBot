@@ -37,6 +37,7 @@ public sealed class StartDialog : Form
         KeyDown += (_, e) => { if (e.KeyCode == Keys.Escape) Close(); };
 
         var implLabel = new Label { Text = I18n.T("implLabel"), Location = new Point(Theme.PadM, Theme.PadM), AutoSize = true, ForeColor = Theme.Text2 };
+        _rbPython.Location = new Point(Theme.PadM, implLabel.Bottom + 4);
         _rbDotnet.Location = new Point(_rbPython.Right + Theme.PadL, _rbPython.Top);
         _rbDotnet.Checked = settings.GetStr("bot-mode", "dotnet") != "python";
         _rbPython.Checked = !_rbDotnet.Checked;
