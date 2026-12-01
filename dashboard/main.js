@@ -1,5 +1,5 @@
 'use strict'
-const { app, BrowserWindow, ipcMain, dialog, shell, clipboard } = require('electron')
+const { app, BrowserWindow, ipcMain, dialog, shell, clipboard, screen } = require('electron')
 const path = require('path')
 const fs = require('fs')
 const { spawn, execFileSync } = require('child_process')
@@ -35,6 +35,17 @@ function getConfigPath() {
 }
 
 // ── Window ────────────────────────────────────────────────────────────────
+function clampToWorkArea() {
+  // resolution change: keep the window fully inside the screen work area
+  if (!mainWindow || mainWindow.isDestroyed()) return
+  const wa = screen.getDisplayMatching(mainWindow.getBounds()).workArea
+  const b = mainWindow.getBounds()
+  const w = Math.min(b.width, wa.width), h = Math.min(b.height, wa.height)
+  const x = Math.min(Math.max(b.x, wa.x), wa.x + wa.width - w)
+  const y = Math.min(Math.max(b.y, wa.y), wa.y + wa.height - h)
+  mainWindow.setBounds({ x, y, width: w, height: h })
+}
+
 function createWindow() {
   const iconPath = path.join(__dirname, 'icon.png')
   mainWindow = new BrowserWindow({
@@ -55,6 +66,8 @@ function createWindow() {
     show: false,
     autoHideMenuBar: true,
   })
+  clampToWorkArea()
+  screen.on('display-metrics-changed', clampToWorkArea)
   mainWindow.loadFile(path.join(__dirname, 'index.html'))
   mainWindow.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
   mainWindow.webContents.on('will-navigate', (event, url) => {

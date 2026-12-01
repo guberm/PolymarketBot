@@ -454,7 +454,8 @@ async function init() {
 }
 
 // ── Main refresh ──────────────────────────────────────────────────────────
-let refreshInFlight = null
+let refreshInFlight = null
+let _lastRenderSig = null
 let refreshQueued = false
 
 async function refresh() {
@@ -484,6 +485,12 @@ async function refreshOnce() {
   pendingOrders = po || []
   equityHistory = history || []
 
+  const sig = JSON.stringify([p, tr, l, cfg, ev, po, history, currentLang])
+  if (sig === _lastRenderSig) {
+    document.getElementById('last-updated').textContent = t('updatedAt', new Date().toLocaleTimeString())
+    return
+  }
+  _lastRenderSig = sig
   renderStats()
   renderCategoryFilters()
   renderPositions()
@@ -512,8 +519,14 @@ const fmtAge = ts => {
 const fmtTime = ts => new Date(ts * 1000).toLocaleString(currentLang === 'ru' ? 'ru-RU' : 'en-US', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })
 const clamp01 = v => Math.min(100, Math.max(0, v))
 const colorClass = v => v > 0 ? 'positive' : v < 0 ? 'negative' : 'neutral'
+function setInner(el, html) {
+  // preserve scroll position across re-render — otherwise panels jump every refresh
+  const top = el.scrollTop, left = el.scrollLeft
+  el.innerHTML = html
+  el.scrollTop = top; el.scrollLeft = left
+}
 function setEl(id, html, cls) {
-  const el = $(id); if (!el) return; el.innerHTML = html
+  const el = $(id); if (!el) return; setInner(el, html)
   if (cls) el.className = el.className.replace(/\b(positive|negative|neutral|warning)\b/g, '') + ' ' + cls
 }
 function escHtml(s) {
@@ -568,17 +581,17 @@ function renderAttention() {
   badge.textContent = String(items.length)
   badge.className = `badge ${items.some(x => x.severity === 'critical') ? 'badge-red' : items.length ? 'badge-amber' : 'badge-green'}`
   if (!items.length) {
-    container.innerHTML = `<div class="health-empty positive">✓ ${currentLang === 'ru' ? 'Критичных сигналов нет' : 'All clear'}</div>`
+    setInner(container, `<div class="health-empty positive">✓ ${currentLang === 'ru' ? 'Критичных сигналов нет' : 'All clear'}</div>`)
   } else {
     const titles = currentLang === 'ru' ? {
       halted: 'Торговля остановлена', pending_order: 'Ордер требует сверки',
       quote_health: 'Проблема котировки', api_budget: 'API-бюджет почти исчерпан',
       recent_error: 'Недавние ошибки', rate_limit: 'Ограничение частоты API',
     } : {}
-    container.innerHTML = items.map(item => `<div class="attention-item attention-${item.severity}">
+    setInner(container, items.map(item => `<div class="attention-item attention-${item.severity}">
       <span class="attention-dot" aria-hidden="true"></span>
       <div><strong>${escHtml(titles[item.code] || item.title)}</strong><div class="muted small">${escHtml(item.detail)}</div></div>
-    </div>`).join('')
+    </div>`).join(''))
   }
   const signature = items.map(x => `${x.code}:${x.severity}`).join('|')
   if (signature !== lastAttentionSignature) {
@@ -593,7 +606,7 @@ function renderProviderHealth() {
   const rows = DashboardModel.buildProviderHealth(estimates, logs, currentConfig)
   const configured = rows.filter(row => row.configured || row.enabled)
   const visible = configured.length ? configured : rows
-  $('provider-health').innerHTML = visible.map(row => {
+  setInner($('provider-health'), visible.map(row => {
     const state = row.degraded ? (currentLang === 'ru' ? 'сбой' : 'degraded')
       : row.configured ? (currentLang === 'ru' ? 'настроен' : 'configured')
         : row.enabled ? (currentLang === 'ru' ? 'нет ключа' : 'no key') : (currentLang === 'ru' ? 'выкл.' : 'off')
@@ -607,7 +620,7 @@ function renderProviderHealth() {
       <div><strong>${escHtml(PROVIDER_NAMES[row.provider] || row.provider)}</strong><div class="muted small">${calibration}${weight}</div></div>
       <div class="provider-state"><span class="${cls}">${state}</span><span class="mono">${latest}</span></div>
     </div>`
-  }).join('')
+  }).join(''))
 }
 
 // ── Category filters ──────────────────────────────────────────────────────
@@ -677,7 +690,7 @@ function getPosVal(p, col) {
 function renderPositions() {
   const tbody = $('positions-body')
   if (!portfolio?.positions?.length) {
-    tbody.innerHTML = `<tr><td colspan="13" class="empty-msg">${t('emptyPositions')}</td></tr>`
+    setInner(tbody, `<tr><td colspan="13" class="empty-msg">${t('emptyPositions')}</td></tr>`)
     $('positions-count').textContent = '0'
     return
   }
@@ -694,7 +707,7 @@ function renderPositions() {
 
   $('positions-count').textContent = positions.length + (hiddenCategories.size ? ` (${portfolio.positions.length} total)` : '')
 
-  tbody.innerHTML = positions.map(p => {
+  setInner(tbody, positions.map(p => {
     const curVal = p.shares * p.current_price
     const pnlPct = p.entry_price > 0 ? (p.current_price - p.entry_price) / p.entry_price : 0
     const edge = p.fair_estimate_at_entry > 0
@@ -721,7 +734,7 @@ function renderPositions() {
       <td><div class="cat-cell"><span class="cat-dot" style="background:${catColor}"></span><span class="muted" style="font-size:9px">${escHtml(p.category || 'other')}</span></div></td>
       <td class="muted">${fmtAge(p.opened_at)}</td>
     </tr>`
-  }).join('')
+  }).join(''))
   tbody.querySelectorAll('.market-link').forEach(button => button.addEventListener('click', () => {
     const position = portfolio.positions.find(p => p.condition_id === button.dataset.positionId && p.side === button.dataset.positionSide)
     if (position) showPositionDetails(position, button)
@@ -822,7 +835,7 @@ function renderRiskMeters() {
     { label: t('riskPositions'), val: positions.length / maxPositions, limit: null, fmt: () => `${positions.length} / ${maxPositions}` },
   ]
 
-  container.innerHTML = metrics.map(m => {
+  setInner(container, metrics.map(m => {
     const frac = m.limit ? m.val / m.limit : m.val
     const pct = clamp01(frac * 100)
     const cls = m.limit ? (frac > 0.85 ? 'risk-crit' : frac > 0.6 ? 'risk-warn' : 'risk-ok') : 'risk-ok'
@@ -834,7 +847,7 @@ function renderRiskMeters() {
       </div>
       <div class="risk-bar-wrap"><div class="risk-bar ${cls}" style="width:${pct}%"></div></div>
     </div>`
-  }).join('')
+  }).join(''))
 }
 
 // ── Exit breakdown ────────────────────────────────────────────────────────
@@ -843,11 +856,11 @@ const EXIT_COLORS = { stop_loss:'#ef4444', take_profit:'#10b981', edge_gone:'#f5
 function renderExitBreakdown() {
   const container = $('exit-stats')
   const sells = trades.filter(t => t.action === 'SELL' && t.exit_reason)
-  if (!sells.length) { container.innerHTML = `<div class="muted small" style="padding:8px">${t('emptyNoTrades')}</div>`; return }
+  if (!sells.length) { setInner(container, `<div class="muted small" style="padding:8px">${t('emptyNoTrades')}</div>`); return }
   const counts = {}
   sells.forEach(t => { const r = t.exit_reason || 'unknown'; counts[r] = (counts[r] || 0) + 1 })
   const total = sells.length
-  container.innerHTML = Object.entries(counts).sort((a,b) => b[1]-a[1]).map(([reason, count]) => {
+  setInner(container, Object.entries(counts).sort((a,b) => b[1]-a[1]).map(([reason, count]) => {
     const pct = count / total
     const color = EXIT_COLORS[reason] || '#4a5f7a'
     const EXIT_LABELS = { stop_loss: t('exitStopLoss'), take_profit: t('exitTakeProfit'), edge_gone: t('exitEdgeGone'), resolved_won: t('exitResolvedWon'), resolved_lost: t('exitResolvedLost'), top_up_sell: t('exitTopUpSell'), reestimate_exit: t('exitReestimate') }
@@ -857,7 +870,7 @@ function renderExitBreakdown() {
       <span class="exit-pct">${(pct*100).toFixed(0)}%</span>
       <div class="exit-bar-wrap"><div class="exit-bar" style="width:${pct*100}%;background:${color}"></div></div>
     </div>`
-  }).join('')
+  }).join(''))
 }
 
 // ── Charts: init once, update in place ───────────────────────────────────
@@ -1043,7 +1056,7 @@ function baseChartOpts(prefix = '') {
 function renderTrades() {
   const tbody = $('trades-body')
   $('trades-count').textContent = trades.length
-  if (!trades.length) { tbody.innerHTML = `<tr><td colspan="11" class="empty-msg">${t('emptyTrades')}</td></tr>`; return }
+  if (!trades.length) { setInner(tbody, `<tr><td colspan="11" class="empty-msg">${t('emptyTrades')}</td></tr>`); return }
   let sorted = [...trades]
   if (tradesSort.col) {
     sorted.sort((a, b) => {
@@ -1055,7 +1068,7 @@ function renderTrades() {
     sorted.sort((a, b) => String(b.timestamp).localeCompare(String(a.timestamp)))
   }
   const recent = sorted.slice(0, 500)
-  tbody.innerHTML = recent.map(t => {
+  setInner(tbody, recent.map(t => {
     const isBuy = t.action === 'BUY'
     const exitTxt = t.exit_reason
       ? `<span style="color:${EXIT_COLORS[t.exit_reason]||'#4a5f7a'};font-size:9px">${t.exit_reason.replace(/_/g,' ')}</span>`
@@ -1073,7 +1086,7 @@ function renderTrades() {
       <td>${exitTxt}</td>
       <td><span class="pill ${t.is_paper ? 'pill-paper' : 'pill-live'}">${t.is_paper ? 'PAPER' : 'LIVE'}</span></td>
     </tr>`
-  }).join('')
+  }).join(''))
 }
 
 // ── Log ───────────────────────────────────────────────────────────────────
@@ -1083,7 +1096,7 @@ function renderLog() {
   const visible = DashboardModel.dedupeLogs([...logs, ...extraLogLines])
     .filter(l => parseTs(l.timestamp) > logClearedAt)
     .sort((a, b) => parseTs(a.timestamp) - parseTs(b.timestamp))
-  container.innerHTML = visible.slice(-200).map(formatLogLine).join('')
+  setInner(container, visible.slice(-200).map(formatLogLine).join(''))
   if (autoscroll) container.scrollTop = container.scrollHeight
 }
 

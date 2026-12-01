@@ -227,7 +227,8 @@ body {
   color: var(--text);
   letter-spacing: -0.02em;
   line-height: 1.2;
-}
+
+  font-variant-numeric: tabular-nums;}
 
 .stat-sub {
   font-size: 10px;
