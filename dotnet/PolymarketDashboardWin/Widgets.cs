@@ -297,7 +297,14 @@ public static class Widgets
                 TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine);
         }
 
-        protected override void OnTextChanged(EventArgs e) => Invalidate();
+        protected override void OnTextChanged(EventArgs e) { base.OnTextChanged(e); SizeToText(); }
+        protected override void OnFontChanged(EventArgs e) { base.OnFontChanged(e); SizeToText(); }
+
+        private void SizeToText()
+        {
+            // bare Control has no default width — size to the label (box + text)
+            Width = string.IsNullOrEmpty(Text) ? 24 : 14 + 6 + TextRenderer.MeasureText(Text, Font).Width + Theme.PadS;
+        }
     }
 }
 
@@ -418,6 +425,7 @@ public static class DarkControls
             ForeColor = Theme.Text;
             Cursor = Cursors.Hand;
             Height = 22;
+            SizeToText();
         }
 
         protected override void OnClick(EventArgs e)
@@ -445,6 +453,13 @@ public static class DarkControls
                 Theme.Text, TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
         }
 
-        protected override void OnTextChanged(EventArgs e) => Invalidate();
+        protected override void OnTextChanged(EventArgs e) { base.OnTextChanged(e); SizeToText(); }
+        protected override void OnFontChanged(EventArgs e) { base.OnFontChanged(e); SizeToText(); }
+
+        private void SizeToText()
+        {
+            // bare Control has no default width — size to the label (box + text)
+            Width = string.IsNullOrEmpty(Text) ? 24 : 14 + 6 + TextRenderer.MeasureText(Text, Font).Width + Theme.PadS;
+        }
     }
 }
