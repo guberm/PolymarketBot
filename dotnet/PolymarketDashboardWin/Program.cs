@@ -34,7 +34,15 @@ internal static class Program
             var outDir = args.Length > index + 1
                 ? args[index + 1]
                 : Path.Combine(Path.GetTempPath(), "pmb-dash-audit");
-            return SafeRun("layout-audit", () => RunLayoutAudit(outDir));
+            var auditSize = (0, 0);
+            var sizeArg = args.Length > index + 2 ? args[index + 2] : null; // --layout-audit <dir> [WxH]
+            if (sizeArg is { Length: > 2 } && sizeArg.Contains('x'))
+            {
+                var parts = sizeArg.Split('x');
+                if (parts.Length == 2 && int.TryParse(parts[0], out var w) && int.TryParse(parts[1], out var h))
+                    auditSize = (w, h);
+            }
+            return SafeRun("layout-audit", () => RunLayoutAudit(outDir, auditSize));
         }
 
         Application.Run(new MainForm());
@@ -58,7 +66,7 @@ internal static class Program
     /// <summary>Headless-ish QA run: opens the shell and every dialog, audits
     /// geometry, saves screenshots, prints violations. Exit 0 = clean,
     /// 2 = violations found. Never touches trading.</summary>
-    private static int RunLayoutAudit(string outDir)
+    private static int RunLayoutAudit(string outDir, (int W, int H) size = default)
     {
         var violations = new List<LayoutAudit.Violation>();
         var screenshots = new List<string>();
@@ -76,7 +84,15 @@ internal static class Program
         var form = new MainForm();
         form.Show();
         // audit sessions may run on a small RDP screen — force the design size
-        form.SetBounds(0, 0, 1680, 980);
+        if (size.W > 0 && size.H > 0)
+        {
+            form.MinimumSize = Size.Empty; // иначе SetBounds обрежется минимумом формы
+            form.SetBounds(0, 0, size.W, size.H);
+        }
+        else
+        {
+            form.SetBounds(0, 0, 1680, 980);
+        }
         Pump(1000);
         Console.WriteLine($"audit form bounds after SetBounds: {form.Bounds}");
         Pump(4000); // load event + data wiring + first refresh
