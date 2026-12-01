@@ -276,13 +276,13 @@ public sealed class ConfigDialog : Form
             var title = new Label
             {
                 Text = I18n.Lang == "ru" && section.Ru.Length > 0 ? section.Ru : section.Section,
-                Font = Theme.UiTitle, ForeColor = Theme.Blue, AutoSize = true,
+                Font = Theme.UiBold, ForeColor = Theme.Blue, AutoSize = true,
                 Location = new Point(0, y),
                 Margin = new Padding(0),
             };
             body.Controls.Add(title);
             _sectionTitles.Add((section, title));
-            y += title.Height + Theme.PadS;
+            y += title.Height + Theme.PadXs;
 
             // 3-column grid of field groups
             var cols = 3;
@@ -302,8 +302,8 @@ public sealed class ConfigDialog : Form
                 colIdx++;
                 if (colIdx == cols) y += rowH + Theme.CardGap;
             }
-            if (colIdx != cols) y += rowH + Theme.CardGap;
-            y += Theme.PadL;
+            if (colIdx != cols) y += rowH;
+            y += Theme.CardGap * 2;
         }
 
         body.Resize += (_, _) => RelayoutGrid(body);
@@ -317,7 +317,7 @@ public sealed class ConfigDialog : Form
         foreach (var (section, title) in _sectionTitles)
         {
             title.Location = new Point(0, y);
-            y += title.Height + Theme.PadS;
+            y += title.Height + Theme.PadXs;
             var colIdx = 0;
             var rowStartY = y;
             var rowH = 0;
@@ -349,8 +349,8 @@ public sealed class ConfigDialog : Form
                 colIdx++;
                 if (colIdx == cols) y += rowH + Theme.CardGap;
             }
-            if (colIdx != cols) y += rowH + Theme.CardGap;
-            y += Theme.PadL;
+            if (colIdx != cols) y += rowH;
+            y += Theme.CardGap * 2;
         }
     }
 
@@ -360,7 +360,7 @@ public sealed class ConfigDialog : Form
         {
             BackColor = Theme.Bg1,
             Width = Math.Max(width, 340),
-            Height = 54,
+            Height = 48,
             Margin = new Padding(0),
             Padding = new Padding(Theme.PadS),
             Tag = "field",
@@ -371,10 +371,10 @@ public sealed class ConfigDialog : Form
             Font = Theme.UiSmall,
             ForeColor = Theme.Text2,
             AutoSize = true,
-            Location = new Point(Theme.PadS, Theme.PadXs + 1),
+            Location = new Point(Theme.PadS, Theme.PadXs),
         };
         group.Controls.Add(label);
-        var inputTop = label.Bottom + 3;
+        var inputTop = label.Bottom + 2;
         var inputHeight = Theme.InputH;
 
         Control input;
@@ -382,11 +382,11 @@ public sealed class ConfigDialog : Form
         {
             case "bool":
             {
-                group.Height = 42;
+                group.Height = 36;
                 var cb = new DarkControls.DarkToggle
                 {
                     Text = "",
-                    Location = new Point(340 - 22 - Theme.PadS, Theme.PadS + 2),
+                    Location = new Point(340 - 22 - Theme.PadS, Theme.PadXs + 2),
                     Size = new Size(20, 20),
                     Checked = BoolVal(f),
                 };
