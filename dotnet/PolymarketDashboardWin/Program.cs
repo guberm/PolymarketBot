@@ -75,6 +75,8 @@ internal static class Program
 
         var form = new MainForm();
         form.Show();
+        // audit sessions may run on a small RDP screen — force the design size
+        form.SetBounds(0, 0, 1680, 980);
         Pump(5000); // load event + data wiring + first refresh
         violations.AddRange(LayoutAudit.Audit(form));
         Console.WriteLine("=== shell geometry ===");

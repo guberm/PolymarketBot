@@ -152,10 +152,12 @@ public static class Widgets
         private void LayoutChildren()
         {
             var pad = Theme.CardPad;
-            _title.SetBounds(pad, pad + 1, Width - pad * 2, 16);
-            _value.SetBounds(pad, pad + 18, Width - pad * 2, 34);
-            _sub.SetBounds(pad, pad + 52, Width - pad * 2, 14);
-            _barWrap.SetBounds(pad, Height - Theme.PadS - 4, Width - pad * 2, 4);
+            var barY = Height - Theme.PadS - 4;
+            var subY = barY - 16;
+            _title.SetBounds(pad, pad - 2, Width - pad * 2, 16);
+            _value.SetBounds(pad, pad + 14, Width - pad * 2, 30);
+            _sub.SetBounds(pad, subY, Width - pad * 2, 14);
+            _barWrap.SetBounds(pad, barY, Width - pad * 2, 4);
         }
 
         public void Set(string title, string value, Color color, string sub, double barFrac, Color barColor)

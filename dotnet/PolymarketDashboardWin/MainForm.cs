@@ -17,6 +17,10 @@ public sealed class MainForm : Form
     private readonly BotProcessService _bot;
     private readonly NotificationCenter _notifications;
 
+    private Panel _headerPanel = new();
+    private TableLayoutPanel _statsPanel = new();
+    private SplitContainer _mainSplit = new();
+
     // header
     private readonly Widgets.Badge _statusBadge = new();
     private readonly Widgets.Badge _haltedBadge = new();
@@ -130,6 +134,11 @@ public sealed class MainForm : Form
         foreach (Control c in _headerRight.Controls) StyleHeaderControl(c);
         PositionHeaderRight();
 
+        // dock order (reverse of add order): header topmost, stats below, split fills
+        Controls.Add(_mainSplit);
+        Controls.Add(_statsPanel);
+        Controls.Add(_headerPanel);
+
         Load += async (_, _) =>
         {
             _store.SetDataDir(Path.Combine(_settings.RepoRoot, "data"));
@@ -146,6 +155,7 @@ public sealed class MainForm : Form
     private void BuildHeader()
     {
         var header = new Panel { Dock = DockStyle.Top, Height = Theme.HeaderH, BackColor = Theme.Bg1, Padding = new Padding(Theme.PadM, Theme.PadS, Theme.PadM, Theme.PadS) };
+        _headerPanel = header;
 
         _statusBadge.Set(I18n.T("statusStopped"), Theme.Text2, Theme.Bg3);
         _haltedBadge.Set(I18n.T("statusHalted"), Theme.Amber, Theme.Amber2);
@@ -168,7 +178,6 @@ public sealed class MainForm : Form
 
         header.Controls.Add(leftFlow);
         header.Controls.Add(_headerRight);
-        Controls.Add(header);
         _restyle.Add(() => header.BackColor = Theme.Bg1);
     }
 
@@ -215,7 +224,7 @@ public sealed class MainForm : Form
         }
         stats.RowStyles.Clear();
         stats.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-        Controls.Add(stats);
+        _statsPanel = stats;
         _restyle.Add(() => stats.BackColor = Theme.Bg);
     }
 
@@ -234,7 +243,7 @@ public sealed class MainForm : Form
         BuildLeftColumn(main.Panel1);
         BuildRightColumn(main.Panel2);
 
-        Controls.Add(main);
+        _mainSplit = main;
         main.SplitterMoved += (_, _) =>
             _settings.Set("panel-left-w", JsonSerializer.SerializeToNode((int)main.SplitterDistance));
 
@@ -464,22 +473,28 @@ public sealed class MainForm : Form
         var logCard = new Widgets.Card(I18n.T("liveLog")) { Dock = DockStyle.Fill };
         var logControls = new FlowLayoutPanel
         {
-            AutoSize = true,
-            AutoSizeMode = AutoSizeMode.GrowAndShrink,
-            FlowDirection = FlowDirection.LeftToRight,
-            WrapContents = false,
-            Anchor = AnchorStyles.Right,
+            // right-to-left flow hugs the right edge and wraps instead of
+            // overflowing when the right column is narrow
+            FlowDirection = FlowDirection.RightToLeft,
+            WrapContents = true,
+            AutoSize = false,
             BackColor = Color.Transparent,
             Margin = new Padding(0),
         };
         _autoscroll.Margin = new Padding(0, 6, Theme.BtnGap, 0);
-        logControls.Controls.Add(_autoscroll);
-        logControls.Controls.Add(Widgets.MakeButton(I18n.T("folderBtn"), () => BotProcessService.OpenInExplorer(_store.DataDir), "ghost"));
-        logControls.Controls.Add(Widgets.MakeButton(I18n.T("exportBtn"), ExportLog, "ghost"));
-        logControls.Controls.Add(Widgets.MakeButton(I18n.T("copyBtn"), CopyLog, "ghost"));
         logControls.Controls.Add(Widgets.MakeButton(I18n.T("clearBtn"), ClearLog, "ghost"));
+        logControls.Controls.Add(Widgets.MakeButton(I18n.T("copyBtn"), CopyLog, "ghost"));
+        logControls.Controls.Add(Widgets.MakeButton(I18n.T("exportBtn"), ExportLog, "ghost"));
+        logControls.Controls.Add(Widgets.MakeButton(I18n.T("folderBtn"), () => BotProcessService.OpenInExplorer(_store.DataDir), "ghost"));
+        logControls.Controls.Add(_autoscroll);
         logCard.Header.Controls.Add(logControls);
-        logCard.Header.Resize += (_, _) => logControls.Location = new Point(logCard.Header.Width - logControls.Width - Theme.PadM, Theme.PadXs);
+        void LayoutLogControls()
+        {
+            var left = logCard._titleLabel.Right + Theme.PadS;
+            logControls.SetBounds(left, 0, Math.Max(140, logCard.Header.Width - left - Theme.PadS), logCard.Header.Height);
+        }
+        logCard.Header.Resize += (_, _) => LayoutLogControls();
+        LayoutLogControls();
         logCard.Body.Controls.Add(_logBox);
         right.Panel2.Controls.Add(logCard);
 
@@ -1084,7 +1099,9 @@ public sealed class MainForm : Form
                 Text = DashboardModel.ProviderNames.GetValueOrDefault(row.Provider, row.Provider),
                 Font = Theme.UiBold,
                 ForeColor = Theme.Text,
-                AutoSize = true,
+                AutoSize = false,
+                AutoEllipsis = true,
+                Size = new Size(panel.Width - 170, 16),
                 Location = new Point(0, 0),
             };
             var sub = new Label

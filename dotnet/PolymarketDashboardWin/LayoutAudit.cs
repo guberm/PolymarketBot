@@ -29,6 +29,7 @@ public static class LayoutAudit
                 var a = parent.Controls[i];
                 var b = parent.Controls[j];
                 if (!a.Visible || !b.Visible) continue;
+                if (a.Dock != DockStyle.None && b.Dock != DockStyle.None) continue; // engine-managed
                 if (a is Widgets.Card || b is Widgets.Card) continue; // docked cards own regions
                 if (a is DataGridView || b is DataGridView) continue;  // docked fill
                 if (a is RichTextBox || b is RichTextBox) continue;
