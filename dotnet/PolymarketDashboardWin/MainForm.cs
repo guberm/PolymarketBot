@@ -730,7 +730,8 @@ public sealed class MainForm : Form
         var wa = Screen.FromControl(this).WorkingArea;
         if (wa.Width < MinimumSize.Width) MinimumSize = new Size(wa.Width, MinimumSize.Height);
         if (wa.Height < MinimumSize.Height) MinimumSize = new Size(MinimumSize.Width, wa.Height);
-        var w = Math.Min(Width, wa.Width), h = Math.Min(Height, wa.Height);
+        var w = Math.Min(Width, wa.Width);
+        var h = Math.Min(Height, wa.Height);
         var x = Math.Min(Math.Max(Location.X, wa.X), wa.X + wa.Width - w);
         var y = Math.Min(Math.Max(Location.Y, wa.Y), wa.Y + wa.Height - h);
         if (Width != w || Height != h || Location != new Point(x, y))
