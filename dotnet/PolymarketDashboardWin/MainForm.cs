@@ -444,7 +444,16 @@ public sealed class MainForm : Form
         var attentionCard = new Widgets.Card(I18n.T("attentionTitle")) { Dock = DockStyle.Fill, Margin = new Padding(0, 0, Theme.CardGap, Theme.CardGap) };
         _attentionCount.Text = "0";
         attentionCard.Header.Controls.Add(_attentionCount);
-        attentionCard.Header.Resize += (_, _) => _attentionCount.Location = new Point(attentionCard.Header.Width - _attentionCount.Width - Theme.PadM, Theme.PadXs + 3);
+        void LayoutAttentionCount()
+        {
+            _attentionCount.Location = new Point(
+                Math.Min(attentionCard.Header.Width - _attentionCount.Width - Theme.PadS,
+                         attentionCard._titleLabel.Right + Theme.PadS),
+                Theme.PadXs + 3);
+        }
+        attentionCard.Header.Resize += (_, _) => LayoutAttentionCount();
+        _attentionCount.TextChanged += (_, _) => LayoutAttentionCount();
+        LayoutAttentionCount();
         attentionCard.Body.Controls.Add(_attentionList);
         upper.Controls.Add(attentionCard, 0, 0);
 
@@ -488,10 +497,24 @@ public sealed class MainForm : Form
         logControls.Controls.Add(Widgets.MakeButton(I18n.T("folderBtn"), () => BotProcessService.OpenInExplorer(_store.DataDir), "ghost"));
         logControls.Controls.Add(_autoscroll);
         logCard.Header.Controls.Add(logControls);
+        var logBtns = logControls.Controls.OfType<Widgets.FlatButton>().ToList();
+        var fullTexts = logBtns.Select(b => b.Text).ToList();
+        var icons = new[] { "✕", "⎘", "⬇", "📂" };
         void LayoutLogControls()
         {
             var left = logCard._titleLabel.Right + Theme.PadS;
-            logControls.SetBounds(left, 0, Math.Max(140, logCard.Header.Width - left - Theme.PadS), logCard.Header.Height);
+            var width = Math.Max(140, logCard.Header.Width - left - Theme.PadS);
+            logControls.SetBounds(left, 0, width, logCard.Header.Height);
+            // narrow header → icon-only buttons so nothing wraps out of the header
+            var full = _autoscroll.Width + logBtns.Sum(b => TextRenderer.MeasureText(fullTexts[logBtns.IndexOf(b)], Theme.Ui).Width + b.Padding.Horizontal + Theme.BtnGap);
+            var compact = _autoscroll.Width + logBtns.Count * 34;
+            var narrow = width < full - Theme.PadM;
+            for (var i = 0; i < logBtns.Count; i++)
+            {
+                var want = narrow ? icons[i] : fullTexts[i];
+                if (logBtns[i].Text != want) { logBtns[i].Text = want; logBtns[i].MinimumSize = new Size(narrow ? 30 : 64, Theme.ControlH); }
+            }
+            _ = compact;
         }
         logCard.Header.Resize += (_, _) => LayoutLogControls();
         LayoutLogControls();
@@ -751,6 +774,7 @@ public sealed class MainForm : Form
                 RenderPositions();
             }, "ghost");
             pill.AutoSize = false;
+            pill.MinimumSize = new Size(0, 24);
             pill.Size = new Size(TextRenderer.MeasureText(cat, Theme.UiSmall).Width + 26, 24);
             pill.ForeColor = off ? Theme.Text3 : Theme.Text;
             pill.Margin = new Padding(0, 0, Theme.BtnGap, 0);
@@ -962,8 +986,10 @@ public sealed class MainForm : Form
                 Text = I18n.ExitLabel(reason),
                 Font = Theme.UiSmall,
                 ForeColor = Theme.Text2,
-                AutoSize = true,
+                AutoSize = false,
+                AutoEllipsis = true,
                 Location = new Point(0, 0),
+                Size = new Size(100, 16),
             };
             var countLabel = new Label
             {
@@ -971,7 +997,7 @@ public sealed class MainForm : Form
                 Font = Theme.MonoSmall,
                 ForeColor = Theme.Text,
                 AutoSize = true,
-                Location = new Point(110, 0),
+                Location = new Point(104, 0),
             };
             var pctLabel = new Label
             {
@@ -979,9 +1005,16 @@ public sealed class MainForm : Form
                 Font = Theme.MonoSmall,
                 ForeColor = Theme.Text,
                 AutoSize = true,
-                Location = new Point(150, 0),
+                Location = new Point(134, 0),
             };
             Controls.AddRange([label, countLabel, pctLabel]);
+            Resize += (_, _) =>
+            {
+                // keep count/pct inside even at very narrow widths
+                countLabel.Left = Math.Min(104, Math.Max(label.Right + 2, Width - 60));
+                pctLabel.Left = Math.Min(134, countLabel.Right + 4);
+                Invalidate();
+            };
             Paint += (_, e) =>
             {
                 var track = new Rectangle(pctLabel.Right + Theme.PadS, 11, Math.Max(10, Width - pctLabel.Right - Theme.PadS * 2), 6);

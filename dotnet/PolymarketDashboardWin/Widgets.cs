@@ -126,8 +126,8 @@ public static class Widgets
     public sealed class StatCard : Control
     {
         private readonly Label _title = new() { Font = Theme.UiSmall, ForeColor = Theme.Text2, AutoSize = true, Padding = new Padding(0) };
-        private readonly Label _value = new() { Font = Theme.UiBig, AutoSize = true, Padding = new Padding(0) };
-        private readonly Label _sub = new() { Font = Theme.MonoTiny, ForeColor = Theme.Text3, AutoSize = true };
+        private readonly Label _value = new() { Font = Theme.UiBig, AutoSize = false, AutoEllipsis = true, Padding = new Padding(0) };
+        private readonly Label _sub = new() { Font = Theme.MonoTiny, ForeColor = Theme.Text3, AutoSize = false, AutoEllipsis = true };
         private readonly Panel _barWrap = new() { Height = 4 };
         private readonly Panel _bar = new() { Width = 0, BackColor = Theme.Green };
 
@@ -151,11 +151,13 @@ public static class Widgets
 
         private void LayoutChildren()
         {
+            // bottom-anchored rhythm: bar ← sub ← value, value shrinks first
             var pad = Theme.CardPad;
             var barY = Height - Theme.PadS - 4;
             var subY = barY - 16;
-            _title.SetBounds(pad, pad - 2, Width - pad * 2, 16);
-            _value.SetBounds(pad, pad + 14, Width - pad * 2, 30);
+            var valueY = Math.Max(pad + 12, subY - 32);
+            _title.SetBounds(pad, 2, Width - pad * 2, 16);
+            _value.SetBounds(pad, valueY, Width - pad * 2, Math.Max(18, subY - valueY - 2));
             _sub.SetBounds(pad, subY, Width - pad * 2, 14);
             _barWrap.SetBounds(pad, barY, Width - pad * 2, 4);
         }
@@ -189,8 +191,8 @@ public static class Widgets
     // ── risk meter row ─────────────────────────────────────────────────
     public sealed class RiskMeter : Control
     {
-        private readonly Label _label = new() { Font = Theme.Ui, AutoSize = true, BackColor = Color.Transparent };
-        private readonly Label _val = new() { Font = Theme.MonoTiny, AutoSize = true, BackColor = Color.Transparent, TextAlign = ContentAlignment.MiddleRight };
+        private readonly Label _label = new() { Font = Theme.Ui, AutoSize = false, AutoEllipsis = true, BackColor = Color.Transparent };
+        private readonly Label _val = new() { Font = Theme.MonoTiny, AutoSize = false, AutoEllipsis = true, BackColor = Color.Transparent, TextAlign = ContentAlignment.MiddleRight };
         private readonly Panel _track = new() { Height = 6, BackColor = Theme.Bg3 };
 
         public RiskMeter()
@@ -205,8 +207,9 @@ public static class Widgets
 
         private void LayoutChildren()
         {
-            _label.SetBounds(0, 0, Width / 2, 16);
-            _val.SetBounds(Width / 2, 0, Width / 2, 16);
+            // fixed halves with ellipsis — label and value can never collide
+            _label.SetBounds(0, 0, Math.Max(40, Width / 2), 16);
+            _val.SetBounds(Math.Max(40, Width / 2), 0, Math.Max(40, Width - Width / 2), 16);
             _track.SetBounds(0, 20, Width, 6);
         }
 
