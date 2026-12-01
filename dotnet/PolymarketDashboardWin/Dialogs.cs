@@ -51,6 +51,8 @@ public sealed class StartDialog : Form
             Checked = settings.GetStr("bot-mode", "dotnet") != "python",
         };
         _rbPython.Checked = !_rbDotnet.Checked;
+        Theme.Style(_rbPython);
+        Theme.Style(_rbDotnet);
 
         var flagsLabel = new Label { Text = I18n.T("flagsLabel"), Location = new Point(Theme.PadM, _rbPython.Bottom + Theme.PadM), AutoSize = true, ForeColor = Theme.Text2 };
         _optVerbose = new CheckBox
@@ -67,6 +69,8 @@ public sealed class StartDialog : Form
             AutoSize = true,
             Checked = settings.GetBool("bot-console", false),
         };
+        Theme.Style(_optVerbose);
+        Theme.Style(_optConsole);
 
         _liveWarning = new Panel
         {
@@ -97,6 +101,7 @@ public sealed class StartDialog : Form
             Location = new Point(Theme.PadS, _riskSummary.Bottom + 4),
             AutoSize = true,
         };
+        Theme.Style(_liveConfirm);
         _liveConfirm.CheckedChanged += (_, _) => UpdateConfirmEnabled();
         _liveWarning.Controls.AddRange([warnTitle, _riskSummary, _liveConfirm]);
 

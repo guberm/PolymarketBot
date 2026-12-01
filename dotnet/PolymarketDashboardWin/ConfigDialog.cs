@@ -400,6 +400,7 @@ public sealed class ConfigDialog : Form
                         }
                     };
                 cb.Tag = "side";
+                Theme.Style(cb);
                 group.Controls.Add(cb);
                 _inputs[f.Key] = cb;
                 return group;
@@ -419,6 +420,7 @@ public sealed class ConfigDialog : Form
                 var current = StrVal(f) is { Length: > 0 } cur ? cur : "anthropic";
                 var idx = combo.Items.OfType<ComboItem>().ToList().FindIndex(i => i.Key == current);
                 combo.SelectedIndex = Math.Max(0, idx);
+                Theme.Style(combo);
                 group.Controls.Add(combo);
                 _inputs[f.Key] = combo;
                 return group;
@@ -454,6 +456,7 @@ public sealed class ConfigDialog : Form
                         }
                     };
                 }
+                Theme.Style(combo);
                 group.Controls.Add(combo);
                 _inputs[f.Key] = combo;
                 return group;
@@ -474,6 +477,7 @@ public sealed class ConfigDialog : Form
                     if (dlg.ShowDialog(this) == DialogResult.OK) tb.Text = dlg.FileName;
                 });
                 browse.Location = new Point(340 - browse.Width - Theme.PadS, inputTop - 2);
+                Theme.Style(tb);
                 browse.Tag = "side";
                 group.Controls.Add(tb);
                 group.Controls.Add(browse);
@@ -516,6 +520,7 @@ public sealed class ConfigDialog : Form
                 };
                 load.Location = new Point(340 - load.Width - Theme.PadS, inputTop - 2);
                 load.Tag = "side";
+                Theme.Style(combo);
                 group.Controls.Add(combo);
                 group.Controls.Add(load);
                 _inputs[f.Key] = combo;
@@ -547,6 +552,7 @@ public sealed class ConfigDialog : Form
                     tb.UseSystemPasswordChar = !tb.UseSystemPasswordChar;
                     eye.Text = tb.UseSystemPasswordChar ? "👁" : "🙈";
                 };
+                Theme.Style(tb);
                 group.Controls.Add(tb);
                 group.Controls.Add(eye);
                 _inputs[f.Key] = tb;
@@ -572,6 +578,7 @@ public sealed class ConfigDialog : Form
                             e.Handled = true;
                     };
                 }
+                Theme.Style(tb);
                 group.Controls.Add(tb);
                 _inputs[f.Key] = tb;
                 return group;

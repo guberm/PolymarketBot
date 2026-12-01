@@ -1544,6 +1544,7 @@ public sealed class MainForm : Form
                 c.BackColor = Theme.Bg2;
                 continue;
             }
+            Theme.Style(c); // inputs/checks don't inherit the ambient palette
             if (c is SplitContainer || c is TableLayoutPanel || c is FlowLayoutPanel)
             {
                 c.BackColor = Theme.Bg;

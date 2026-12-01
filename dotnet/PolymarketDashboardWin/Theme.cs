@@ -72,6 +72,28 @@ public static class Theme
         Blue2 = Color.FromArgb(219, 234, 254);
     }
 
+    /// <summary>Inputs and check controls do not inherit the ambient palette —
+    /// without this they render white-on-dark / black-on-dark. Call after creation.</summary>
+    public static void Style(Control c)
+    {
+        switch (c)
+        {
+            case TextBox tb:
+                tb.BackColor = Bg3;
+                tb.ForeColor = Text;
+                tb.BorderStyle = BorderStyle.FixedSingle;
+                break;
+            case ComboBox cb:
+                cb.BackColor = Bg3;
+                cb.ForeColor = Text;
+                cb.FlatStyle = FlatStyle.Flat;
+                break;
+            case CheckBox or RadioButton:
+                c.ForeColor = Text;
+                break;
+        }
+    }
+
     public static readonly string[] CatPalette =
     {
         "#3b82f6","#10b981","#f59e0b","#ef4444","#8b5cf6",
