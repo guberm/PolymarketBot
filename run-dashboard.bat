@@ -1,7 +1,9 @@
 @echo off
-cd /d "%~dp0dashboard"
-if exist "node_modules\electron\dist\electron.exe" (
-    start "" "node_modules\electron\dist\electron.exe" .
+rem Native .NET Core dashboard (WinForms) — replaces the Electron UI.
+set "EXE=%~dp0dotnet\PolymarketDashboardWin\bin\Release\net8.0-windows\PolymarketDashboard.exe"
+if exist "%EXE%" (
+    start "" "%EXE%"
 ) else (
-    start "" cmd /c "npx electron ."
+    echo Dashboard not built - run: dotnet build dotnet\PolymarketDashboardWin -c Release
+    pause
 )
