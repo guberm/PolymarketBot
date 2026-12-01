@@ -155,13 +155,11 @@ public sealed class MainForm : Form
             WireEvents();
             Theme.ApplyScrollbars(this);
             EnableDoubleBuffer(this);
+            _providerList.Resize += (_, _) => LayoutProviderRows();
             ClampToScreen();
             Microsoft.Win32.SystemEvents.DisplaySettingsChanged += (_, _) => ClampToScreen();
+            // кламп только по завершении перемещения/ресайза — иначе он дерётся с драгом
             ResizeEnd += (_, _) => ClampToScreen();
-            LocationChanged += (_, _) =>
-            {
-                if (WindowState == FormWindowState.Normal) ClampToScreen();
-            };
             await RefreshAll();
             _refreshTimer.Start();
         };
@@ -196,6 +194,19 @@ public sealed class MainForm : Form
 
         header.Controls.Add(leftFlow);
         header.Controls.Add(_headerRight);
+
+        void FitHeader()
+        {
+            var tallest = leftFlow.Controls.Cast<Control>()
+                .Concat(_headerRight.Controls.Cast<Control>())
+                .Select(c => c.Height + c.Margin.Vertical)
+                .DefaultIfEmpty(0).Max();
+            var want = Math.Max(Theme.HeaderH, tallest + header.Padding.Vertical + 2);
+            if (header.Height != want) header.Height = want;
+        }
+        header.SizeChanged += (_, _) => FitHeader();
+        _restyle.Add(FitHeader);
+        FitHeader();
         _restyle.Add(() => header.BackColor = Theme.Bg1);
     }
 
@@ -728,6 +739,7 @@ public sealed class MainForm : Form
 
     private string? _lastRenderSig;
     private string? _providerSig, _exitSig, _attentionSig;
+    private string? _providerOrder;
 
     /// <summary>Вписывает окно в рабочую область экрана — при смене разрешения
     /// панель больше не остаётся за краем экрана.</summary>
@@ -746,6 +758,23 @@ public sealed class MainForm : Form
 
     /// <summary>Двойная буферизация: убирает мерцание при каждой перерисовке
     /// (главный источник «всё мигает на каждом шаге» в WinForms).</summary>
+    /// <summary>Выравнивает строки провайдеров по текущей ширине панели (вызывается
+    /// и из рендера, и из Resize — одинарная подписка, без накопления хендлеров).</summary>
+    private void LayoutProviderRows()
+    {
+        foreach (Control row in _providerList.Controls.OfType<Panel>())
+        {
+            if (row.Controls.Count < 4) continue;
+            row.Width = Math.Max(80, _providerList.ClientSize.Width - Theme.PadS * 2);
+            var name = row.Controls[0];
+            var state = row.Controls[2];
+            var prob = row.Controls[3];
+            name.Width = Math.Max(60, row.Width - 170);
+            state.Left = Math.Max(name.Right + 2, Math.Max(0, row.Width - 150));
+            prob.Left = Math.Max(state.Right + 2, row.Width - 60);
+        }
+    }
+
     private static void EnableDoubleBuffer(Control root)
     {
         var prop = typeof(Control).GetProperty("DoubleBuffered",
@@ -1282,11 +1311,37 @@ public sealed class MainForm : Form
         var rows = DashboardModel.BuildProviderHealth(_estimates, _logEntries, _config);
         var configured = rows.Where(r => r.Configured || r.Enabled).ToList();
         var visible = configured.Count > 0 ? configured : rows;
-        var provSig = JsonSerializer.Serialize(new { I18n.Lang, width = _providerList.ClientSize.Width,
+        var provSig = JsonSerializer.Serialize(new { I18n.Lang,
             rows = visible.Select(r => new { r.Provider, r.Degraded, r.Configured, r.Enabled, r.LastProbability, r.SampleCount, r.Brier, r.Weight }) });
-        if (provSig == _providerSig && _providerList.Controls.Count > 0) return;
-        _providerSig = provSig;
+        var order = string.Join(",", visible.Select(r => r.Provider));
+        var panels = _providerList.Controls.OfType<Panel>().ToList();
+        var rebuild = order != _providerOrder || panels.Count != visible.Count;
         var provScroll = _providerList.AutoScrollPosition;
+        if (!rebuild)
+        {
+            for (var i = 0; i < visible.Count; i++)
+            {
+                var row = visible[i];
+                var state = row.Degraded ? I18n.T("degraded")
+                    : row.Configured ? I18n.T("configured")
+                    : row.Enabled ? I18n.T("noKey") : I18n.T("off");
+                var latest = row.LastProbability == null ? "—" : $"{row.LastProbability * 100:0.0}%";
+                var minSamples = Num("calibration_min_samples", 20);
+                var samples = Bool("calibration_weighting_enabled") ? $"n={row.SampleCount}/{minSamples}" : $"n={row.SampleCount}";
+                var calibration = row.Brier == null ? samples : $"{samples} · Brier {row.Brier:0.000}";
+                var weight = row.Weight == null ? "" : $" · w {row.Weight * 100:0}%";
+                var ctl = panels[i].Controls;
+                if (ctl.Count < 4) { rebuild = true; break; }
+                ctl[0].Text = DashboardModel.ProviderNames.GetValueOrDefault(row.Provider, row.Provider);
+                ctl[1].Text = calibration + weight;
+                ctl[2].Text = state;
+                ctl[2].ForeColor = row.Degraded ? Theme.Red : row.Configured ? Theme.Green : Theme.Text3;
+                ctl[3].Text = latest;
+            }
+            if (!rebuild) { _providerSig = provSig; return; }
+        }
+        _providerOrder = order;
+        _providerSig = provSig;
         _providerList.SuspendLayout();
         _providerList.Controls.Clear();
         foreach (var row in visible)
@@ -1340,21 +1395,6 @@ public sealed class MainForm : Form
             _providerList.Controls.Add(panel);
         }
 
-        void LayoutProviderRows()
-        {
-            foreach (Control row in _providerList.Controls.OfType<Panel>())
-            {
-                if (row.Controls.Count < 4) continue;
-                row.Width = Math.Max(80, _providerList.ClientSize.Width - Theme.PadS * 2);
-                var name = row.Controls[0];
-                var state = row.Controls[2];
-                var prob = row.Controls[3];
-                name.Width = Math.Max(60, row.Width - 170);
-                state.Left = Math.Max(name.Right + 2, Math.Max(0, row.Width - 150));
-                prob.Left = Math.Max(state.Right + 2, row.Width - 60);
-            }
-        }
-        _providerList.Resize += (_, _) => LayoutProviderRows();
         LayoutProviderRows();
 
         bool Bool(string key) => DashboardModel.TryGet(_config, key, out var el) && el.ValueKind == JsonValueKind.True;
