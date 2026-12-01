@@ -300,10 +300,10 @@ public sealed class ConfigDialog : Form
                 rowH = Math.Max(rowH, group.Height);
                 y = Math.Max(y, rowStartY + rowH);
                 colIdx++;
-                if (colIdx == cols) y += rowH + Theme.CardGap;
+                if (colIdx == cols) y += Theme.CardGap;
             }
-            if (colIdx != cols) y += rowH;
-            y += Theme.CardGap * 2;
+            if (colIdx != cols) y += Theme.CardGap;
+            y += Theme.CardGap;
         }
 
         body.Resize += (_, _) => RelayoutGrid(body);
@@ -347,10 +347,10 @@ public sealed class ConfigDialog : Form
                 rowH = Math.Max(rowH, group.Height);
                 y = Math.Max(y, rowStartY + rowH);
                 colIdx++;
-                if (colIdx == cols) y += rowH + Theme.CardGap;
+                if (colIdx == cols) y += Theme.CardGap;
             }
-            if (colIdx != cols) y += rowH;
-            y += Theme.CardGap * 2;
+            if (colIdx != cols) y += Theme.CardGap;
+            y += Theme.CardGap;
         }
     }
 
