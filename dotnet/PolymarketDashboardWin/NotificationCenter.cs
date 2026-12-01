@@ -26,7 +26,7 @@ public sealed class NotificationCenter : IDisposable
     {
         var timestamp = string.IsNullOrEmpty(notification.Timestamp)
             ? DateTimeOffset.UtcNow.ToString("o") : notification.Timestamp;
-        var id = $"{DashboardModel.AsTime(timestamp) != 0 ? DashboardModel.AsTime(timestamp) : DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()}-{Interlocked.Increment(ref _seq)}";
+        var id = $"{(DashboardModel.AsTime(timestamp) != 0 ? DashboardModel.AsTime(timestamp) : DateTimeOffset.UtcNow.ToUnixTimeMilliseconds())}-{Interlocked.Increment(ref _seq)}";
         _items.Clear();
         _items.AddRange(DashboardModel.AppendNotification(_items, notification with { Id = id, Timestamp = timestamp }));
         Persist();

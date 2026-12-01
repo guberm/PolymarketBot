@@ -180,6 +180,8 @@ public sealed class PositionDialog : Form
         double? edge = fair is > 0 ? FairEdge(position) : null;
         bool depthOk = !(DashboardModel.TryGet(position, "book_depth_complete", out var bd) && bd.ValueKind == JsonValueKind.False);
 
+        var fairText = fair is > 0 ? fair.Value.ToString("0.0000", CultureInfo.CurrentCulture) : "—";
+        var edgeText = edge == null ? "—" : I18n.FmtPct2(edge.Value);
         var rows = new (string, string)[]
         {
             (I18n.T("posMarket"), DashboardModel.Str(position, "question")),
@@ -187,7 +189,7 @@ public sealed class PositionDialog : Form
             (I18n.T("posCategory"), DashboardModel.Str(position, "category") is { Length: > 0 } cat ? cat : "other"),
             (I18n.T("posSide"), DashboardModel.Str(position, "side")),
             (I18n.T("posEntryCurrent"), $"{DashboardModel.Num(position, "entry_price"):0.0000} / {current:0.0000}"),
-            (I18n.T("posFairEdge"), $"{(fair is > 0 ? fair.Value.ToString("0.0000") : "—")} / {(edge == null ? "—" : I18n.FmtPct2(edge.Value))}"),
+            (I18n.T("posFairEdge"), $"{fairText} / {edgeText}"),
             (I18n.T("posShares"), $"{shares:0.00}"),
             (I18n.T("posCostValue"), $"{I18n.FmtUsd(DashboardModel.Num(position, "size_usd"))} / {I18n.FmtUsd(shares * current)}"),
             (I18n.T("posLiquidation"), depthOk ? I18n.FmtUsd(liquidation != 0 ? liquidation : shares * current) : I18n.T("posUnavailable")),
