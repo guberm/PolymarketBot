@@ -255,7 +255,7 @@ public sealed class MainForm : Form
             // keep the right column usable when the user drags the splitter
             var d = Math.Min(main.SplitterDistance, Math.Max(600, main.Width - 486));
             _settings.Set("panel-left-w", JsonSerializer.SerializeToNode((int)d));
-        });
+        };
 
         // restore saved width (Electron key: panel-left-w) — right column keeps ≥480px
         var savedW = _settings.GetInt("panel-left-w", 0);
