@@ -389,7 +389,25 @@ public sealed class MainForm : Form
             tabs.Controls.Add(tab);
         }
         card.Header.Controls.Add(tabs);
-        card.Header.Resize += (_, _) => tabs.Location = new Point(card.Header.Width - tabs.Width - Theme.PadM, Theme.PadXs + 2);
+        void LayoutHistoryTabs()
+        {
+            var rightAligned = card.Header.Width - tabs.Width - Theme.PadM;
+            if (rightAligned > card._titleLabel.Right + Theme.PadS)
+            {
+                // fits beside the title
+                card.Header.Height = 30;
+                tabs.Location = new Point(rightAligned, Math.Max(0, (card.Header.Height - tabs.Height) / 2));
+            }
+            else
+            {
+                // narrow panel: second header row instead of overlapping the title
+                card.Header.Height = 56;
+                tabs.Location = new Point(card.Header.Width - tabs.Width - Theme.PadM, 30);
+            }
+        }
+        card.Header.Resize += (_, _) => LayoutHistoryTabs();
+        card._titleLabel.SizeChanged += (_, _) => LayoutHistoryTabs();
+        LayoutHistoryTabs();
         SyncHistoryTabs();
     }
 
