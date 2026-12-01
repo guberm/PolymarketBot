@@ -95,6 +95,11 @@ public sealed class MainForm : Form
 
     public MainForm()
     {
+        // без этого форма не масштабирует вёрстку при 125%/150% DPI — шрифты растут,
+        // панели остаются пиксельными и содержимое (в первую очередь тулбар) обрезается
+        AutoScaleMode = AutoScaleMode.Font;
+        AutoScaleDimensions = new SizeF(96F, 96F);
+
         var repoRoot = DataStore.FindBotRoot(AppContext.BaseDirectory);
         if (repoRoot.Length == 0)
         {
