@@ -67,7 +67,7 @@ public sealed class MainForm : Form
     {
         Dock = DockStyle.Fill,
         ReadOnly = true,
-        BackColor = Color.FromArgb(20, 20, 24),
+        BackColor = Theme.Bg1,
         BorderStyle = BorderStyle.None,
         Font = Theme.MonoSmall,
         WordWrap = false,
@@ -1144,7 +1144,11 @@ public sealed class MainForm : Form
             if (Parent is { } p)
             {
                 Width = Math.Max(120, p.ClientSize.Width - Theme.PadS * 2);
-                foreach (Control c in Controls) c.MaximumSize = new Size(Width - 20, 0);
+                foreach (Control c in Controls)
+                {
+                    c.MaximumSize = new Size(Width - 18, 0);
+                    if (c is Label l) { l.Width = Width - 18; l.Left = 16; }
+                }
                 p.Resize -= OnParentResize;
                 p.Resize += OnParentResize;
                 Height = Controls.OfType<Label>().Max(l => l.Bottom) + Theme.PadXs;
@@ -1538,7 +1542,7 @@ public sealed class MainForm : Form
             }
             if (c is RichTextBox rtb)
             {
-                rtb.BackColor = Theme.IsLight ? Color.White : Color.FromArgb(20, 20, 24);
+                rtb.BackColor = Theme.IsLight ? Color.White : Theme.Bg1;
                 continue;
             }
             if (c is LineChart or DonutChart)

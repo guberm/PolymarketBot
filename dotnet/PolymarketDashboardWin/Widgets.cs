@@ -89,7 +89,7 @@ public static class Widgets
         internal readonly Label _titleLabel = new()
         {
             Dock = DockStyle.Left, AutoSize = true, TextAlign = ContentAlignment.MiddleLeft,
-            Font = Theme.UiTitle, ForeColor = Theme.Text2, UseMnemonic = false, // P&L must keep its &
+            Font = Theme.UiBold, ForeColor = Theme.Text2, UseMnemonic = false, // P&L must keep its &
         };
         internal Panel Header => _header;
         public Panel Body { get; } = new() { Dock = DockStyle.Fill, Padding = new Padding(0) };
