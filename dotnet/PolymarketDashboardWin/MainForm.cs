@@ -1789,7 +1789,16 @@ public sealed class MainForm : Form
     }
 
     private const int WM_EXITSIZEMOVE = 0x0232;
-    private bool _maximizeClamp = true;
+    private const int WM_GETMINMAXINFO = 0x0024;
+
+    [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
+    private struct WinPoint { public int X, Y; }
+
+    [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
+    private struct MinMaxInfo
+    {
+        public WinPoint Reserved, MaxSize, MaxPosition, MinTrackSize, MaxTrackSize;
+    }
 
     protected override void WndProc(ref Message m)
     {
@@ -1797,10 +1806,21 @@ public sealed class MainForm : Form
         // конец перетаскивания/ресайза: WinForms ResizeEnd при move не срабатывает —
         // окно, утащенное на меньший монитор, оставалось больше экрана и обрезалось
         if (m.Msg == WM_EXITSIZEMOVE && WindowState == FormWindowState.Normal) ClampToScreen();
-        if (m.Msg == 0x0005 /* WM_SIZE */ && WindowState == FormWindowState.Maximized && _maximizeClamp)
+        if (m.Msg == WM_GETMINMAXINFO)
         {
-            _maximizeClamp = false;
-            BeginInvoke(() => { ClampToScreen(); LogWindowState("maximized"); _maximizeClamp = true; });
+            // смешанный DPI: WinForms-максимизация на втором мониторе вылезает за
+            // рабочую область (19px сверху/слева) — задаём границы явно по монитору окна
+            var scr = Screen.FromHandle(Handle);
+            var wa = scr.WorkingArea;
+            var mon = scr.Bounds;
+            var mmi = (MinMaxInfo)System.Runtime.InteropServices.Marshal.PtrToStructure(
+                m.LParam, typeof(MinMaxInfo))!;
+            mmi.MaxSize.X = wa.Width;
+            mmi.MaxSize.Y = wa.Height;
+            mmi.MaxPosition.X = wa.Left - mon.Left;
+            mmi.MaxPosition.Y = wa.Top - mon.Top;
+            System.Runtime.InteropServices.Marshal.StructureToPtr(mmi, m.LParam, false);
+            LogWindowState("minmaxinfo");
         }
     }
 
