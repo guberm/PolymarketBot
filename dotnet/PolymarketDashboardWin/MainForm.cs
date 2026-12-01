@@ -154,6 +154,9 @@ public sealed class MainForm : Form
             _dataDirLabel.Text = _store.DataDir;
             WireEvents();
             Theme.ApplyScrollbars(this);
+            EnableDoubleBuffer(this);
+            ClampToScreen();
+            Microsoft.Win32.SystemEvents.DisplaySettingsChanged += (_, _) => ClampToScreen();
             await RefreshAll();
             _refreshTimer.Start();
         };
@@ -718,6 +721,33 @@ public sealed class MainForm : Form
 
     private void SafeRefresh() => BeginInvoke(async () => await RefreshAll());
 
+    private string? _lastRenderSig;
+
+    /// <summary>Вписывает окно в рабочую область экрана — при смене разрешения
+    /// панель больше не остаётся за краем экрана.</summary>
+    private void ClampToScreen()
+    {
+        var wa = Screen.FromControl(this).WorkingArea;
+        if (wa.Width < MinimumSize.Width) MinimumSize = new Size(wa.Width, MinimumSize.Height);
+        if (wa.Height < MinimumSize.Height) MinimumSize = new Size(MinimumSize.Width, wa.Height);
+        var w = Math.Min(Width, wa.Width), h = Math.Min(Height, wa.Height);
+        var x = Math.Min(Math.Max(Location.X, wa.X), wa.X + wa.Width - w);
+        var y = Math.Min(Math.Max(Location.Y, wa.Y), wa.Y + wa.Height - h);
+        if (Width != w || Height != h || Location != new Point(x, y))
+            SetBounds(x, y, w, h);
+    }
+
+    /// <summary>Двойная буферизация: убирает мерцание при каждой перерисовке
+    /// (главный источник «всё мигает на каждом шаге» в WinForms).</summary>
+    private static void EnableDoubleBuffer(Control root)
+    {
+        var prop = typeof(Control).GetProperty("DoubleBuffered",
+            System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+        if (root is DataGridView or RichTextBox or FlowLayoutPanel || root is TableLayoutPanel)
+            prop?.SetValue(root, true, null);
+        foreach (Control c in root.Controls) EnableDoubleBuffer(c);
+    }
+
     public async Task RefreshAll()
     {
         try
@@ -730,6 +760,17 @@ public sealed class MainForm : Form
             _pendingOrders = _store.ReadPendingOrders();
             _equityHistory = _store.ReadEquityHistory();
 
+            // перерисовка только когда данные реально изменились — file watcher
+            // и таймер дёргают RefreshAll много чаще, чем меняются данные
+            string? sig = null;
+            try { sig = JsonSerializer.Serialize(new object?[] { _config, _portfolio, _trades, _estimates, _pendingOrders, _equityHistory, I18n.Lang }); }
+            catch { /* serialization hiccup — just render */ }
+            if (sig != null && sig == _lastRenderSig)
+            {
+                _lastUpdated.Text = I18n.Tf("updatedAt", DateTime.Now.ToLongTimeString());
+                return;
+            }
+            if (sig != null) _lastRenderSig = sig;
             RenderStats();
             RenderCategoryFilters();
             RenderPositions();
@@ -837,7 +878,9 @@ public sealed class MainForm : Form
 
     private void RenderPositions()
     {
-        _positionsGrid.Rows.Clear();
+        GridRebind(_positionsGrid, () =>
+        {
+            _positionsGrid.Rows.Clear();
         var countLabel = _positionsCount;
         if (!_portfolio.HasValue ||
             !(DashboardModel.TryGet(_portfolio.Value, "positions", out var positions) && positions.ValueKind == JsonValueKind.Array) ||
@@ -889,6 +932,7 @@ public sealed class MainForm : Form
             if (edge == null) cells[10].Style.ForeColor = Theme.Text3;
             cells[12].Style.ForeColor = Theme.Text3;
         }
+        });
     }
 
     private void PositionsGrid_CellClick(object? sender, DataGridViewCellEventArgs e)
@@ -910,6 +954,19 @@ public sealed class MainForm : Form
     private static string Truncate(string s, int n) => s.Length > n ? s[..n] + "..." : s;
 
     // ── risk meters ────────────────────────────────────────────────────
+        /// <summary>Переприсоединяет строки таблицы без сброса скролла и выделения —
+    /// иначе при каждом refresh грид улетает в начало и «прыгает».</summary>
+    private static void GridRebind(DataGridView grid, Action fill)
+    {
+        var top = grid.FirstDisplayedScrollingRowIndex;
+        var sel = grid.SelectedRows.Count > 0 ? grid.SelectedRows[0].Index : -1;
+        grid.SuspendLayout();
+        fill();
+        grid.ResumeLayout();
+        if (top >= 0 && top < grid.RowCount) grid.FirstDisplayedScrollingRowIndex = top;
+        if (sel >= 0 && sel < grid.Rows.Count) grid.Rows[sel].Selected = true;
+    }
+
     private void RenderRiskMeters()
     {
         if (!_portfolio.HasValue)
@@ -1347,6 +1404,8 @@ public sealed class MainForm : Form
     // ── trades ─────────────────────────────────────────────────────────
     private void RenderTrades()
     {
+        GridRebind(_tradesGrid, () =>
+        {
         _tradesGrid.Rows.Clear();
         var countLabel = _tradesCount;
         if (_trades.Count == 0)
@@ -1386,6 +1445,7 @@ public sealed class MainForm : Form
             cells[8].Style.ForeColor = Theme.Text3;
             cells[10].Style.ForeColor = Theme.Text3;
         }
+        });
     }
 
     // ── log ────────────────────────────────────────────────────────────
