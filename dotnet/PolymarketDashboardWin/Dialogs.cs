@@ -12,13 +12,13 @@ public sealed class StartDialog : Form
     public bool ConsoleFlag;
     public bool Confirmed;
 
-    private readonly Widgets.DarkControls.DarkToggle _rbDotnet = new() { Text = I18n.T("impDotnet") };
-    private readonly Widgets.DarkControls.DarkToggle _rbPython = new() { Text = I18n.T("impPython") };
-    private readonly Widgets.DarkControls.DarkToggle _optVerbose = new() { Text = "--verbose" };
-    private readonly Widgets.DarkControls.DarkToggle _optConsole = new() { Text = "--console" };
+    private readonly DarkControls.DarkToggle _rbDotnet = new() { Text = I18n.T("impDotnet") };
+    private readonly DarkControls.DarkToggle _rbPython = new() { Text = I18n.T("impPython") };
+    private readonly DarkControls.DarkToggle _optVerbose = new() { Text = "--verbose" };
+    private readonly DarkControls.DarkToggle _optConsole = new() { Text = "--console" };
     private readonly Panel _liveWarning;
     private readonly Label _riskSummary;
-    private readonly Widgets.DarkControls.DarkToggle _liveConfirm = new() { Text = I18n.T("liveConfirm") };
+    private readonly DarkControls.DarkToggle _liveConfirm = new() { Text = I18n.T("liveConfirm") };
     private readonly Widgets.FlatButton _confirm;
     private readonly JsonElement _config;
 

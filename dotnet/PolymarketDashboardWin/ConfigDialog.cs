@@ -383,7 +383,7 @@ public sealed class ConfigDialog : Form
             case "bool":
             {
                 group.Height = 46;
-                var cb = new Widgets.DarkControls.DarkToggle
+                var cb = new DarkControls.DarkToggle
                 {
                     Text = "",
                     Location = new Point(340 - 24 - Theme.PadS, Theme.PadS + 2),
@@ -398,7 +398,7 @@ public sealed class ConfigDialog : Form
             }
             case "provider-select":
             {
-                var combo = new Widgets.DarkControls.DarkCombo
+                var combo = new DarkControls.DarkCombo
                 {
                     Location = new Point(Theme.PadS, inputTop),
                     Width = 340 - Theme.PadS * 2,
@@ -413,7 +413,7 @@ public sealed class ConfigDialog : Form
             }
             case "select":
             {
-                var combo = new Widgets.DarkControls.DarkCombo
+                var combo = new DarkControls.DarkCombo
                 {
                     Location = new Point(Theme.PadS, inputTop),
                     Width = 340 - Theme.PadS * 2,
@@ -569,7 +569,7 @@ public sealed class ConfigDialog : Form
     }
 
     private string ProviderOfCurrent() =>
-        _inputs.TryGetValue("ai_provider", out var c) && c is Widgets.DarkControls.DarkCombo cb
+        _inputs.TryGetValue("ai_provider", out var c) && c is DarkControls.DarkCombo cb
             ? cb.SelectedKey ?? "anthropic" : "anthropic";
 
     private async Task<List<string>?> FetchModels(string provider)
@@ -659,7 +659,7 @@ public sealed class ConfigDialog : Form
 
     private void ApplyNetworkVisibility()
     {
-        var mode = _inputs.TryGetValue("network_mode", out var c) && c is Widgets.DarkControls.DarkCombo cb
+        var mode = _inputs.TryGetValue("network_mode", out var c) && c is DarkControls.DarkCombo cb
             ? cb.SelectedKey ?? "direct"
             : DashboardModel.ConnectionMode(_config);
         foreach (var (def, group) in _fieldGroups)
@@ -680,10 +680,10 @@ public sealed class ConfigDialog : Form
             if (!_inputs.TryGetValue(def.Key, out var input)) continue;
             switch (input)
             {
-                case Widgets.DarkControls.DarkToggle dt:
+                case DarkControls.DarkToggle dt:
                     newConfig[def.Key] = dt.Checked;
                     break;
-                case Widgets.DarkControls.DarkCombo dc:
+                case DarkControls.DarkCombo dc:
                     newConfig[def.Key] = dc.SelectedKey ?? "";
                     break;
                 case TextBox tb:

@@ -253,7 +253,7 @@ public sealed class NotificationCenter : IDisposable
             };
             detail.Height = TextRenderer.MeasureText(detail.Text, detail.Font, new Size(300, int.MaxValue)).Height;
 
-            var read = new Widgets.DarkControls.DarkToggle
+            var read = new DarkControls.DarkToggle
             {
                 Text = notification.Read ? I18n.T("readNotification") : I18n.T("markRead"),
                 Checked = notification.Read,
