@@ -112,9 +112,14 @@ public static class Theme
     {
         foreach (Control c in root.Controls)
         {
-            if (c is DataGridView or RichTextBox or (ScrollableControl sc and { AutoScroll: true }))
+            if (c is DataGridView or RichTextBox)
             {
-                var hook = (EventHandler?)null;
+                void Apply(object? s, EventArgs e) => SetWindowTheme(c.Handle, theme, null);
+                c.HandleCreated += Apply;
+                if (c.IsHandleCreated) Apply(null, EventArgs.Empty);
+            }
+            else if (c is ScrollableControl sc2 && sc2.AutoScroll)
+            {
                 void Apply(object? s, EventArgs e) => SetWindowTheme(c.Handle, theme, null);
                 c.HandleCreated += Apply;
                 if (c.IsHandleCreated) Apply(null, EventArgs.Empty);
