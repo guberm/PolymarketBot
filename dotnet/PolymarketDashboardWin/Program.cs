@@ -77,7 +77,9 @@ internal static class Program
         form.Show();
         Pump(5000); // load event + data wiring + first refresh
         violations.AddRange(LayoutAudit.Audit(form));
-        screenshots.AddRange(LayoutAudit.SaveScreenshots(form, outDir));
+        Console.WriteLine("=== shell geometry ===");
+        LayoutAudit.DumpGeometry(form);
+        screenshots.AddRange(LayoutAudit.SaveScreenshots(form, outDir, "shell"));
 
         // dialogs: audit the big config grid too
         try
@@ -88,7 +90,7 @@ internal static class Program
             cfgDialog.Show();
             Pump(700);
             violations.AddRange(LayoutAudit.Audit(cfgDialog));
-            screenshots.AddRange(LayoutAudit.SaveScreenshots(cfgDialog, outDir));
+            screenshots.AddRange(LayoutAudit.SaveScreenshots(cfgDialog, outDir, "config"));
             cfgDialog.Close();
         }
         catch (Exception ex)
@@ -102,7 +104,7 @@ internal static class Program
             start.Show();
             Pump(500);
             violations.AddRange(LayoutAudit.Audit(start));
-            screenshots.AddRange(LayoutAudit.SaveScreenshots(start, outDir));
+            screenshots.AddRange(LayoutAudit.SaveScreenshots(start, outDir, "start"));
             start.Close();
         }
         catch (Exception ex)
@@ -122,7 +124,7 @@ internal static class Program
             pos.Show();
             Pump(400);
             violations.AddRange(LayoutAudit.Audit(pos));
-            screenshots.AddRange(LayoutAudit.SaveScreenshots(pos, outDir));
+            screenshots.AddRange(LayoutAudit.SaveScreenshots(pos, outDir, "position"));
             pos.Close();
         }
         catch (Exception ex)

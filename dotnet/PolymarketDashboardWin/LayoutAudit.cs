@@ -88,15 +88,46 @@ public static class LayoutAudit
     private static string Trunc(string s, int n) => s.Length > n ? s[..n] + "…" : s;
 
     /// <summary>Renders the form and each card to PNG files for visual review.</summary>
-    public static List<string> SaveScreenshots(Control root, string outDir)
+    public static List<string> SaveScreenshots(Control root, string outDir, string prefix = "form")
     {
         Directory.CreateDirectory(outDir);
         var saved = new List<string>();
-        Save(root, "full", outDir, saved);
-        foreach (Control child in root.Controls)
-            if (child is Widgets.Card card)
-                Save(card, SafeName(card.Title), outDir, saved);
+        Save(root, $"{prefix}-full", outDir, saved);
+        SaveCards(root, prefix, outDir, saved);
         return saved;
+    }
+
+    private static void SaveCards(Control parent, string prefix, string outDir, List<string> saved)
+    {
+        foreach (Control child in parent.Controls)
+        {
+            if (child is Widgets.Card card)
+                Save(card, $"{prefix}-{SafeName(card.Title)}", outDir, saved);
+            SaveCards(child, prefix, outDir, saved);
+        }
+    }
+
+    /// <summary>Prints bounds of every card/split to stdout — geometry diagnostics.</summary>
+    public static void DumpGeometry(Control root, string indent = "")
+    {
+        foreach (Control child in root.Controls)
+        {
+            var label = child is Widgets.Card c ? $"Card[{c.Title}]"
+                : child is SplitContainer s ? $"Split({child.Width}x{child.Height}, dist={SafeDist(s)})"
+                : child.GetType().Name;
+            Console.WriteLine($"{indent}{label}: {child.Bounds} visible={child.Visible}");
+            if (child is SplitContainer sc)
+            {
+                DumpGeometry(sc.Panel1, indent + "  P1 ");
+                DumpGeometry(sc.Panel2, indent + "  P2 ");
+            }
+            else DumpGeometry(child, indent + "  ");
+        }
+    }
+
+    private static int SafeDist(SplitContainer s)
+    {
+        try { return s.SplitterDistance; } catch { return -1; }
     }
 
     private static void Save(Control c, string name, string outDir, List<string> saved)
