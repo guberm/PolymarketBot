@@ -1,302 +1,211 @@
+using System.Globalization;
 using System.Drawing.Drawing2D;
 
 namespace PolymarketDashboard;
 
-/// <summary>Reusable widgets: flat buttons, cards, stat cards with progress
-/// bars, risk meters, pills — all sized from Theme tokens so the grid stays even.</summary>
-public static class Widgets
+/// <summary>GDI+ replacements for the three chart.js charts:
+/// cumulative P&L line, category-exposure doughnut and portfolio history line.
+/// Colors/margins mirror styles.css; no dependencies.</summary>
+public sealed class LineChart : Control
 {
-    // ── flat button with fixed height and themed states ────────────────
-    public sealed class FlatButton : Button
+    private double[] _values = Array.Empty<double>();
+    private string[] _labels = Array.Empty<string>();
+    private Color _lineColor = Theme.Red;
+    private string _yPrefix = "$";
+    private string _ySuffix = "";
+    private int _yDecimals;
+    private bool _beginAtZero;
+    private double? _suggestedMin, _suggestedMax;
+
+    public LineChart()
     {
-        public bool Danger { get; set; }
-        public bool Success { get; set; }
-        public bool Secondary { get; set; }
-        public bool Ghost { get; set; }
-        public bool Accent { get; set; }
-
-        public FlatButton()
-        {
-            FlatStyle = FlatStyle.Flat;
-            FlatAppearance.BorderSize = 0;
-            Height = Theme.ControlH;
-            Margin = new Padding(0, 0, Theme.BtnGap, 0); // spacing between buttons — user requirement
-            Padding = new Padding(Theme.PadM, 0, Theme.PadM, 0);
-            MinimumSize = new Size(64, Theme.ControlH);
-            AutoSize = true; // grows with text, height pinned by MinimumSize
-            UseVisualStyleBackColor = false;
-            Cursor = Cursors.Hand;
-            TextAlign = ContentAlignment.MiddleCenter;
-        }
-
-        protected override void OnPaint(PaintEventArgs e)
-        {
-            var g = e.Graphics;
-            g.SmoothingMode = SmoothingMode.AntiAlias;
-            using var bg = new SolidBrush(FaceColor);
-            using var path = Rounded(ClientRectangle, 6);
-            g.FillPath(bg, path);
-            if (Focused && ShowFocusCues)
-                using (var focusPen = new Pen(Theme.Blue) { DashStyle = DashStyle.Dot })
-                    g.DrawPath(focusPen, path);
-            TextRenderer.DrawText(g, Text, Font, ClientRectangle, ForeColor,
-                TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine);
-        }
-
-        private Color FaceColor => Ghost ? Theme.Bg3
-            : Danger ? Theme.Red2
-            : Success ? Theme.Green2
-            : Accent ? Theme.Blue2
-            : Secondary ? Theme.Bg3
-            : Theme.Bg3;
+        SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer |
+                 ControlStyles.ResizeRedraw | ControlStyles.UserPaint, true);
+        BackColor = Theme.Bg2;
+        ForeColor = Theme.Text2;
     }
 
-    public static GraphicsPath Rounded(Rectangle r, int radius)
+    public void SetSeries(double[] values, string[] labels, string lineHex, string fillRgba,
+        string yPrefix, string ySuffix, int yDecimals, bool beginAtZero,
+        double? suggestedMin = null, double? suggestedMax = null, string? tooltipLabel = null)
     {
-        var path = new GraphicsPath();
-        var d = radius * 2;
-        if (r.Width < d || r.Height < d) { path.AddRectangle(r); return path; }
-        path.AddArc(r.X, r.Y, d, d, 180, 90);
-        path.AddArc(r.Right - d, r.Y, d, d, 270, 90);
-        path.AddArc(r.Right - d, r.Bottom - d, d, d, 0, 90);
-        path.AddArc(r.X, r.Bottom - d, d, d, 90, 90);
-        path.CloseFigure();
-        return path;
+        _values = values;
+        _labels = labels;
+        _lineColor = Theme.FromHex(lineHex);
+        _yPrefix = yPrefix;
+        _ySuffix = ySuffix;
+        _yDecimals = yDecimals;
+        _beginAtZero = beginAtZero;
+        _suggestedMin = suggestedMin;
+        _suggestedMax = suggestedMax;
+        Invalidate();
     }
 
-    public static FlatButton MakeButton(string text, Action onClick, string kind = "secondary")
+    private static Color FillFromLine(Color line, byte alpha) => Color.FromArgb(alpha, line);
+
+    protected override void OnPaint(PaintEventArgs e)
     {
-        var b = new FlatButton { Text = text };
-        switch (kind)
-        {
-            case "success": b.Success = true; b.ForeColor = Theme.Green; break;
-            case "danger": b.Danger = true; b.ForeColor = Theme.Red; break;
-            case "ghost": b.Ghost = true; b.ForeColor = Theme.Text2; break;
-            case "accent": b.Accent = true; b.ForeColor = Theme.Blue; break;
-            default: b.Secondary = true; b.ForeColor = Theme.Text; break;
-        }
-        b.Click += (_, _) => onClick();
-        return b;
-    }
+        var g = e.Graphics;
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+        g.Clear(BackColor);
 
-    // ── card container ─────────────────────────────────────────────────
-    public sealed class Card : Panel
-    {
-        public string Title { get; set; } = "";
-        public Control? TitleRight { get; set; }
+        // chart area: leave room for y labels (left 46px) and x labels (bottom 16px)
+        var padL = 46; var padB = 16; var padT = 8; var padR = 8;
+        var plot = new Rectangle(padL, padT, Math.Max(1, Width - padL - padR), Math.Max(1, Height - padT - padB));
 
-        private readonly Panel _header = new() { Height = 30, Dock = DockStyle.Top, Padding = new Padding(Theme.PadM, 0, Theme.PadM, 0) };
-        internal readonly Label _titleLabel = new()
-        {
-            Dock = DockStyle.Left, AutoSize = true, TextAlign = ContentAlignment.MiddleLeft,
-            Font = Theme.UiTitle, ForeColor = Theme.Text2,
-        };
-        internal Panel Header => _header;
-        public Panel Body { get; } = new() { Dock = DockStyle.Fill, Padding = new Padding(0) };
+        using var gridPen = new Pen(Color.FromArgb(120, Theme.Border), 1f);
+        // tickFont is the shared Theme.MonoTiny — never dispose shared fonts
+        var tickFont = Theme.MonoTiny;
+        using var tickBrush = new SolidBrush(Theme.Text3);
 
-        public Card(string title)
+        double min, max;
+        if (_values.Length == 0) { min = 0; max = 1; }
+        else { min = _values.Min(); max = _values.Max(); }
+        if (_beginAtZero) min = Math.Min(0, min);
+        if (_suggestedMin.HasValue) min = Math.Min(min, _suggestedMin.Value);
+        if (_suggestedMax.HasValue) max = Math.Max(max, _suggestedMax.Value);
+        if (Math.Abs(max - min) < 1e-9) { max = min + 1; }
+        // nice-tick range padding like chart.js
+        var range = max - min;
+        min -= range * 0.08; max += range * 0.08;
+
+        // grid: fewer lines on short charts
+        var lines = Height < 140 ? 2 : 4;
+        for (var i = 0; i <= lines; i++)
         {
-            Title = title;
-            BackColor = Theme.Bg2;
-            Padding = new Padding(1);
-            _titleLabel.Text = Title;
-            _header.Controls.Add(_titleLabel);
-            Controls.Add(Body);
-            Controls.Add(_header);
+            var frac = i / (double)lines;
+            var y = (float)(plot.Bottom - frac * plot.Height);
+            g.DrawLine(gridPen, plot.Left, y, plot.Right, y);
+            var val = min + frac * (max - min);
+            var text = _yPrefix + val.ToString($"N{_yDecimals}", CultureInfo.InvariantCulture) + _ySuffix;
+            var sz = g.MeasureString(text, tickFont);
+            g.DrawString(text, tickFont, tickBrush, plot.Left - sz.Width - 2, y - sz.Height / 2);
         }
 
-        public void SetTitle(string text) { _titleLabel.Text = text; }
-
-        protected override void OnResize(EventArgs eventargs)
+        if (_values.Length > 0)
         {
-            base.OnResize(eventargs);
-            // cap the title only when header widgets need the room; restore otherwise
-            var maxTitle = Width - Theme.PadM - 44;
-            var preferred = TextRenderer.MeasureText(_titleLabel.Text, _titleLabel.Font).Width + 4;
-            if (maxTitle >= preferred)
+            float X(int idx) => _values.Length == 1
+                ? plot.Left + plot.Width / 2f
+                : plot.Left + idx * plot.Width / (float)(_values.Length - 1);
+            float Y(double v) => plot.Bottom - (float)((v - min) / (max - min) * plot.Height);
+
+            var pts = _values.Select((v, i) => new PointF(X(i), Y(v))).ToArray();
+            var polygon = new PointF[] { new(pts[0].X, plot.Bottom) }
+                .Concat(pts).Concat(new[] { new PointF(pts[^1].X, plot.Bottom) }).ToArray();
+            using var fillPath = new GraphicsPath();
+            fillPath.AddPolygon(polygon);
+            using var fillBrush = new SolidBrush(FillFromLine(_lineColor, 22));
+            g.FillPath(fillBrush, fillPath);
+
+            using var linePen = new Pen(_lineColor, 2f);
+            g.DrawLines(linePen, pts);
+
+            var pointRadius = _values.Length < 30 ? 3 : 0;
+            if (pointRadius > 0)
+                foreach (var pt in pts)
+                    g.FillEllipse(new SolidBrush(_lineColor), pt.X - pointRadius, pt.Y - pointRadius, pointRadius * 2, pointRadius * 2);
+
+            // x labels: skip any that would collide with the previous one
+            using var labelBrush = new SolidBrush(Theme.Text3);
+            var lastRight = -1000.0f;
+            var step = Math.Max(1, _values.Length / 8);
+            for (var idx = 0; idx < _values.Length; idx += step)
             {
-                _titleLabel.AutoEllipsis = false;
-                _titleLabel.AutoSize = true;
-                _titleLabel.Dock = DockStyle.Left;
-            }
-            else if (Width > 80)
-            {
-                _titleLabel.Dock = DockStyle.None;
-                _titleLabel.AutoSize = false;
-                _titleLabel.AutoEllipsis = true;
-                _titleLabel.SetBounds(Theme.PadM, 4, Math.Max(30, maxTitle), 20);
+                var text = _labels.Length > idx ? _labels[idx] : "";
+                if (text.Length == 0) continue;
+                var sz = g.MeasureString(text, tickFont);
+                var x = Math.Max(plot.Left, Math.Min(X(idx) - sz.Width / 2, plot.Right - sz.Width));
+                if (x < lastRight + 8) continue; // would overlap the previous label
+                g.DrawString(text, tickFont, labelBrush, x, plot.Bottom + 2);
+                lastRight = x + sz.Width;
             }
         }
-
-        protected override void OnPaintBackground(PaintEventArgs e) { /* double buffer via OnPaint */ }
-
-        protected override void OnPaint(PaintEventArgs e)
+        else
         {
-            var g = e.Graphics;
-            g.Clear(BackColor);
-            using var border = new Pen(Theme.Border);
-            var rect = new Rectangle(0, 0, Width - 1, Height - 1);
-            using var path = Rounded(rect, 6);
-            g.DrawPath(border, path);
-            // header underline
-            g.DrawLine(border, Theme.PadM, _header.Height, Width - Theme.PadM, _header.Height);
+            var empty = I18n.T("emptyWaiting");
+            var f = Theme.UiSmall;
+            var sz = g.MeasureString(empty, f);
+            using var b = new SolidBrush(Theme.Text3);
+            g.DrawString(empty, f, b, (Width - sz.Width) / 2, (Height - sz.Height) / 2);
         }
     }
+}
 
-    // ── stat card ──────────────────────────────────────────────────────
-    public sealed class StatCard : Control
+public sealed class DonutChart : Control
+{
+    private (string Label, double Value, string ColorHex)[] _entries = Array.Empty<(string, double, string)>();
+
+    public DonutChart()
     {
-        private readonly Label _title = new() { Font = Theme.UiSmall, ForeColor = Theme.Text2, AutoSize = true, Padding = new Padding(0) };
-        private readonly Label _value = new() { Font = Theme.UiBig, AutoSize = false, AutoEllipsis = true, Padding = new Padding(0) };
-        private readonly Label _sub = new() { Font = Theme.MonoTiny, ForeColor = Theme.Text3, AutoSize = false, AutoEllipsis = true };
-        private readonly Panel _barWrap = new() { Height = 4 };
-        private readonly Panel _bar = new() { Width = 0, BackColor = Theme.Green };
-
-        public StatCard()
-        {
-            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer |
-                     ControlStyles.ResizeRedraw | ControlStyles.UserPaint, true);
-            BackColor = Theme.Bg2;
-            Controls.Add(_title);
-            Controls.Add(_value);
-            Controls.Add(_sub);
-            _barWrap.Controls.Add(_bar);
-            Controls.Add(_barWrap);
-            _barWrap.Paint += (_, e) =>
-            {
-                using var track = new SolidBrush(Theme.Bg3);
-                e.Graphics.FillRectangle(track, 0, 0, _barWrap.Width, _barWrap.Height);
-            };
-            SizeChanged += (_, _) => LayoutChildren();
-        }
-
-        private void LayoutChildren()
-        {
-            // bottom-anchored rhythm: bar ← sub ← value, value shrinks first
-            var pad = Theme.CardPad;
-            var barY = Height - Theme.PadS - 4;
-            var subY = barY - 16;
-            var valueY = Math.Max(pad + 12, subY - 32);
-            _title.SetBounds(pad, 2, Width - pad * 2, 16);
-            _value.SetBounds(pad, valueY, Width - pad * 2, Math.Max(18, subY - valueY - 2));
-            _sub.SetBounds(pad, subY, Width - pad * 2, 14);
-            _barWrap.SetBounds(pad, barY, Width - pad * 2, 4);
-        }
-
-        public void Set(string title, string value, Color color, string sub, double barFrac, Color barColor)
-        {
-            _title.Text = title;
-            _value.Text = value;
-            _value.ForeColor = color;
-            _sub.Text = sub;
-            _bar.BackColor = barColor;
-            _bar.Height = 4;
-            _bar.Width = (int)Math.Clamp(barFrac * (_barWrap.Width), 0, _barWrap.Width);
-        }
-
-        protected override void OnPaint(PaintEventArgs e)
-        {
-            var g = e.Graphics;
-            g.Clear(BackColor);
-            using var border = new Pen(Theme.Border);
-            using var path = Rounded(new Rectangle(0, 0, Width - 1, Height - 1), 6);
-            g.DrawPath(border, path);
-        }
-
-        protected override void OnVisibleChanged(EventArgs e)
-        {
-            base.OnVisibleChanged(e);
-            LayoutChildren();
-        }
+        SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer |
+                 ControlStyles.ResizeRedraw | ControlStyles.UserPaint, true);
+        BackColor = Theme.Bg2;
     }
 
-    // ── risk meter row ─────────────────────────────────────────────────
-    public sealed class RiskMeter : Control
+    public void SetEntries(List<(string, double, string)> entries)
     {
-        private readonly Label _label = new() { Font = Theme.Ui, AutoSize = false, AutoEllipsis = true, BackColor = Color.Transparent };
-        private readonly Label _val = new() { Font = Theme.MonoTiny, AutoSize = false, AutoEllipsis = true, BackColor = Color.Transparent, TextAlign = ContentAlignment.MiddleRight };
-        private readonly Panel _track = new() { Height = 6, BackColor = Theme.Bg3 };
-
-        public RiskMeter()
-        {
-            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint, true);
-            Height = 34;
-            Controls.Add(_label);
-            Controls.Add(_val);
-            Controls.Add(_track);
-            SizeChanged += (_, _) => LayoutChildren();
-        }
-
-        private void LayoutChildren()
-        {
-            // fixed halves with ellipsis — label and value can never collide
-            _label.SetBounds(0, 0, Math.Max(40, Width / 2), 16);
-            _val.SetBounds(Math.Max(40, Width / 2), 0, Math.Max(40, Width - Width / 2), 16);
-            _track.SetBounds(0, 20, Width, 6);
-        }
-
-        public void Set(string label, string val, Color valColor, double frac, bool hasLimit)
-        {
-            _label.Text = label;
-            _val.Text = val;
-            _val.ForeColor = valColor;
-            var fill = new Panel
-            {
-                Width = (int)Math.Clamp(frac * _track.Width, 0, _track.Width),
-                Height = 6,
-                BackColor = hasLimit
-                    ? frac > 0.85 ? Theme.Red : frac > 0.6 ? Theme.Amber : Theme.Green
-                    : Theme.Green,
-                Location = Point.Empty,
-            };
-            _track.Controls.Clear();
-            _track.Controls.Add(fill);
-            LayoutChildren();
-        }
-
-        protected override void OnVisibleChanged(EventArgs e)
-        {
-            base.OnVisibleChanged(e);
-            LayoutChildren();
-        }
+        _entries = entries.ToArray();
+        Invalidate();
     }
 
-    // ── status badge ───────────────────────────────────────────────────
-    public sealed class Badge : Control
+    protected override void OnPaint(PaintEventArgs e)
     {
-        public string Text2 { set => _text = value; }
-        private string _text = "";
-        private Color _fg = Theme.Text2;
-        private Color _bg = Theme.Bg3;
+        var g = e.Graphics;
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+        g.Clear(BackColor);
 
-        public Badge()
+        var legendWidth = 150;
+        var area = new Rectangle(Theme.PadS, Theme.PadS, Math.Max(1, Width - legendWidth - Theme.PadS * 2),
+            Math.Max(1, Height - Theme.PadS * 2));
+        var diameter = Math.Min(area.Width, area.Height);
+        var donut = new Rectangle(area.Left + (area.Width - diameter) / 2, area.Top + (area.Height - diameter) / 2, diameter, diameter);
+
+        if (_entries.Length == 0)
         {
-            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer |
-                     ControlStyles.ResizeRedraw | ControlStyles.UserPaint, true);
-            Font = Theme.UiBold;
-            Height = 26;
-            Width = 110;
+            var f = Theme.UiSmall;
+            using var b = new SolidBrush(Theme.Text3);
+            var text = I18n.T("catEmpty");
+            var sz = g.MeasureString(text, f);
+            g.DrawString(text, f, b, (Width - sz.Width) / 2, (Height - sz.Height) / 2);
+            return;
         }
 
-        public void Set(string text, Color fg, Color bg)
+        var total = _entries.Sum(x => x.Value);
+        if (total <= 0) return;
+        var borderPen = new Pen(Theme.Bg2, 2f);
+        float start = -90f;
+        using var path = new GraphicsPath();
+        foreach (var (_, value, colorHex) in _entries)
         {
-            _text = text;
-            _fg = fg;
-            _bg = bg;
-            Invalidate();
+            var sweep = (float)(value / total * 360.0);
+            var brush = new SolidBrush(Theme.FromHex(colorHex));
+            path.StartFigure();
+            path.AddPie(donut, start, sweep == 360f ? 359.9f : sweep);
+            g.FillPath(brush, path);
+            path.Reset();
+            start += sweep;
         }
+        // cutout 65%
+        var cut = new Rectangle(donut.X + (int)(donut.Width * 0.325), donut.Y + (int)(donut.Height * 0.325),
+            (int)(donut.Width * 0.35), (int)(donut.Height * 0.35));
+        using (var cutBrush = new SolidBrush(Theme.Bg2)) g.FillEllipse(cutBrush, cut);
 
-        protected override void OnPaint(PaintEventArgs e)
+        // legend at right — only when it fits beside the ring
+        var legendLeft = Math.Max(donut.Right + 6, area.Right - legendWidth + 8);
+        if (legendLeft + 70 > Width) return; // summary line below carries the values
+        var nameFont = Theme.MonoTiny;
+        using var nameBrush = new SolidBrush(Theme.Text2);
+        using var valBrush = new SolidBrush(Theme.Text);
+        var y = donut.Top + 4;
+        foreach (var (label, value, colorHex) in _entries.Take(8))
         {
-            var g = e.Graphics;
-            g.SmoothingMode = SmoothingMode.AntiAlias;
-            using var bgBrush = new SolidBrush(_bg);
-            using var path = Rounded(new Rectangle(0, 0, Width - 1, Height - 1), 13);
-            g.FillPath(bgBrush, path);
-            TextRenderer.DrawText(g, _text, Font, ClientRectangle, _fg,
-                TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine);
+            if (y > donut.Bottom - 14) break;
+            g.FillRectangle(new SolidBrush(Theme.FromHex(colorHex)), legendLeft, y + 3, 10, 10);
+            g.DrawString($"{label}", nameFont, nameBrush, legendLeft + 14, y);
+            var vt = I18n.FmtUsd(value);
+            var vsz = g.MeasureString(vt, nameFont);
+            g.DrawString(vt, nameFont, valBrush, Width - vsz.Width - Theme.PadS, y);
+            y += 16;
         }
-
-        protected override void OnTextChanged(EventArgs e) => Invalidate();
     }
 }
