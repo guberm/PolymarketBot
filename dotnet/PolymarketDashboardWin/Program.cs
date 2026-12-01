@@ -107,6 +107,8 @@ internal static class Program
             var start = new StartDialog(JsonDocument.Parse("{}").RootElement.Clone(), probeSettings);
             start.Show();
             Pump(500);
+            Console.WriteLine("=== start geometry ===");
+            LayoutAudit.DumpGeometry(start);
             violations.AddRange(LayoutAudit.Audit(start));
             screenshots.AddRange(LayoutAudit.SaveScreenshots(start, outDir, "start"));
             start.Close();
