@@ -390,6 +390,12 @@ public sealed class ConfigDialog : Form
                     Size = new Size(24, 22),
                     Checked = BoolVal(f),
                 };
+                cb.Tag = "side";
+                Theme.Style(cb);
+                group.Controls.Add(cb);
+                _inputs[f.Key] = cb;
+                return group;
+            }
             case "provider-select":
             {
                 var combo = new Widgets.DarkCombo
