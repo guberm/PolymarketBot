@@ -983,11 +983,13 @@ public sealed class MainForm : Form
             if (Parent is { } p)
             {
                 Width = Math.Max(120, p.ClientSize.Width - Theme.PadS * 2);
-                p.Resize -= Stretch;
-                p.Resize += Stretch;
+                p.Resize -= OnParentResize;
+                p.Resize += OnParentResize;
                 Invalidate();
             }
         }
+
+        private void OnParentResize(object? sender, EventArgs e) => Stretch();
     }
 
     // ── attention ──────────────────────────────────────────────────────
