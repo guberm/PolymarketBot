@@ -500,6 +500,7 @@ public sealed class ConfigDialog : Form
                     reset.Tick += (_, _) => { load.Text = I18n.T("loadModels"); load.Enabled = true; reset.Stop(); reset.Dispose(); };
                     reset.Start();
                 };
+                load.Tag = "side";
                 load.Location = new Point(340 - load.Width - Theme.PadS, inputTop - 2);
                 load.Anchor = AnchorStyles.Top | AnchorStyles.Right;
                 Theme.Style(tb);
