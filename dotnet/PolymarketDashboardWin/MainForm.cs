@@ -71,7 +71,7 @@ public sealed class MainForm : Form
         BorderStyle = BorderStyle.None,
         Font = Theme.MonoSmall,
         WordWrap = false,
-        ScrollBars = ScrollBars.Both,
+        ScrollBars = RichTextBoxScrollBars.Both,
         DetectUrls = false,
     };
     private readonly CheckBox _autoscroll = new() { Text = I18n.T("autoScroll"), AutoSize = true, Checked = true, ForeColor = Theme.Text3 };
