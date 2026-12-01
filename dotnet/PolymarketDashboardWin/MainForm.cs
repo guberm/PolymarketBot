@@ -553,7 +553,7 @@ public sealed class MainForm : Form
             (I18n.T("colMarket"), typeof(string), 260), (I18n.T("colSide"), typeof(string), 56),
             (I18n.T("colEntry"), typeof(double), 70), (I18n.T("colCurrent"), typeof(double), 78),
             (I18n.T("colFair"), typeof(double), 74), (I18n.T("colShares"), typeof(double), 66),
-            (I18n.T("colCost"), typeof(double), 70), (I18n.T("colValue"), typeof(double), 80),
+            (I18n.T("colCost"), typeof(double), 70), (I18n.T("colValue"), typeof(double), 92),
             (I18n.T("colPnlUsd"), typeof(double), 74), (I18n.T("colPnlPct"), typeof(double), 70),
             (I18n.T("colEdge"), typeof(double), 70), (I18n.T("colCategory"), typeof(string), 90),
             (I18n.T("colAge"), typeof(string), 60),
@@ -635,6 +635,7 @@ public sealed class MainForm : Form
 
     private static Label MakeCountBadge() => new()
     {
+        UseMnemonic = false,
         Font = Theme.UiSmall,
         ForeColor = Theme.Text,
         BackColor = Theme.Blue2,

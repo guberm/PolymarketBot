@@ -89,7 +89,7 @@ public static class Widgets
         internal readonly Label _titleLabel = new()
         {
             Dock = DockStyle.Left, AutoSize = true, TextAlign = ContentAlignment.MiddleLeft,
-            Font = Theme.UiTitle, ForeColor = Theme.Text2,
+            Font = Theme.UiTitle, ForeColor = Theme.Text2, UseMnemonic = false, // P&L must keep its &
         };
         internal Panel Header => _header;
         public Panel Body { get; } = new() { Dock = DockStyle.Fill, Padding = new Padding(0) };
@@ -146,9 +146,9 @@ public static class Widgets
     // ── stat card ──────────────────────────────────────────────────────
     public sealed class StatCard : Control
     {
-        private readonly Label _title = new() { Font = Theme.UiSmall, ForeColor = Theme.Text2, AutoSize = true, Padding = new Padding(0) };
+        private readonly Label _title = new() { Font = Theme.UiSmall, ForeColor = Theme.Text2, AutoSize = true, Padding = new Padding(0), UseMnemonic = false };
         private readonly Label _value = new() { Font = Theme.UiBig, AutoSize = false, AutoEllipsis = true, Padding = new Padding(0) };
-        private readonly Label _sub = new() { Font = Theme.MonoTiny, ForeColor = Theme.Text3, AutoSize = false, AutoEllipsis = true };
+        private readonly Label _sub = new() { Font = Theme.MonoTiny, ForeColor = Theme.Text3, AutoSize = false, AutoEllipsis = true, UseMnemonic = false };
         private readonly Panel _barWrap = new() { Height = 4 };
         private readonly Panel _bar = new() { Width = 0, BackColor = Theme.Green };
 
