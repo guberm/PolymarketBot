@@ -325,28 +325,22 @@ public sealed class ConfigDialog : Form
             {
                 if (!ReferenceEquals(Schema.FirstOrDefault(s => s.Fields.Contains(def)), section)) continue;
                 group.Width = groupWidth;
+                // pass 1: right-align side widgets (checkbox / eye / load / browse)
+                foreach (Control child in group.Controls)
+                    if (child.Tag is "side")
+                        child.Left = group.Width - child.Width - Theme.PadS;
+                // pass 2: stretch row inputs, leaving room for same-row side widgets
                 foreach (Control child in group.Controls)
                 {
-                    var anchorRight = (child.Anchor & AnchorStyles.Right) != 0;
-                    var anchorLeft = (child.Anchor & AnchorStyles.Left) != 0;
-                    if (anchorRight && !anchorLeft)
+                    if (child.Tag is "side" || child is Label) continue;
+                    var reserved = group.Width - Theme.PadS;
+                    foreach (Control other in group.Controls)
                     {
-                        child.Left = group.Width - child.Width - Theme.PadS;
+                        if (other == child || other.Tag is not "side") continue;
+                        if (Math.Abs(other.Top - child.Top) < 8)
+                            reserved = Math.Min(reserved, other.Left - Theme.BtnGap);
                     }
-                    else if (anchorRight && anchorLeft && child.Width > 0)
-                    {
-                        // leave room for same-row right-anchored companions (eye/load buttons)
-                        var reserved = group.Width - Theme.PadS;
-                        foreach (Control other in group.Controls)
-                        {
-                            if (other == child) continue;
-                            var otherRightOnly = (other.Anchor & AnchorStyles.Right) != 0 &&
-                                                 (other.Anchor & AnchorStyles.Left) == 0;
-                            if (otherRightOnly && Math.Abs(other.Top - child.Top) < 8)
-                                reserved = Math.Min(reserved, other.Left - Theme.BtnGap);
-                        }
-                        child.Width = Math.Max(40, reserved - child.Left);
-                    }
+                    child.Width = Math.Max(40, reserved - child.Left);
                 }
                 if (colIdx == cols) { colIdx = 0; rowStartY = y; rowH = 0; }
                 group.Location = new Point(colIdx * (groupWidth + Theme.CardGap), rowStartY);
@@ -393,8 +387,7 @@ public sealed class ConfigDialog : Form
                 {
                     AutoSize = true,
                     Location = new Point(340 - 24 - Theme.PadS, Theme.PadS + 2),
-                    Anchor = AnchorStyles.Top | AnchorStyles.Right,
-                    Checked = BoolVal(f),
+                                        Checked = BoolVal(f),
                 };
                 if (f.Danger)
                     cb.CheckedChanged += (_, _) =>
@@ -406,6 +399,7 @@ public sealed class ConfigDialog : Form
                             if (answer != DialogResult.Yes) cb.Checked = false;
                         }
                     };
+                cb.Tag = "side";
                 group.Controls.Add(cb);
                 _inputs[f.Key] = cb;
                 return group;
@@ -417,8 +411,7 @@ public sealed class ConfigDialog : Form
                     DropDownStyle = ComboBoxStyle.DropDownList,
                     Location = new Point(Theme.PadS, inputTop),
                     Width = 340 - Theme.PadS * 2,
-                    Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right,
-                    Height = inputHeight,
+                                        Height = inputHeight,
                     Font = Theme.Ui,
                 };
                 foreach (var (key, name) in ProviderNames)
@@ -437,8 +430,7 @@ public sealed class ConfigDialog : Form
                     DropDownStyle = ComboBoxStyle.DropDownList,
                     Location = new Point(Theme.PadS, inputTop),
                     Width = 340 - Theme.PadS * 2,
-                    Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right,
-                    Font = Theme.Ui,
+                                        Font = Theme.Ui,
                 };
                 foreach (var (value, labelEn) in f.Options ?? [])
                 {
@@ -472,8 +464,7 @@ public sealed class ConfigDialog : Form
                 {
                     Location = new Point(Theme.PadS, inputTop),
                     Width = 340 - Theme.PadS * 3 - 72,
-                    Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right,
-                    Text = StrVal(f),
+                                        Text = StrVal(f),
                     Font = Theme.Ui,
                 };
                 var browse = Widgets.MakeButton(I18n.T("browse"), () =>
@@ -483,7 +474,7 @@ public sealed class ConfigDialog : Form
                     if (dlg.ShowDialog(this) == DialogResult.OK) tb.Text = dlg.FileName;
                 });
                 browse.Location = new Point(340 - browse.Width - Theme.PadS, inputTop - 2);
-                browse.Anchor = AnchorStyles.Top | AnchorStyles.Right;
+                browse.Tag = "side";
                 group.Controls.Add(tb);
                 group.Controls.Add(browse);
                 _inputs[f.Key] = tb;
@@ -496,8 +487,7 @@ public sealed class ConfigDialog : Form
                     DropDownStyle = ComboBoxStyle.DropDown,
                     Location = new Point(Theme.PadS, inputTop),
                     Width = 340 - Theme.PadS * 3 - 72,
-                    Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right,
-                    Font = Theme.Ui,
+                                        Font = Theme.Ui,
                     Text = StrVal(f),
                 };
                 var load = new Widgets.FlatButton { Text = I18n.T("loadModels"), Success = false, Secondary = true, ForeColor = Theme.Text };
@@ -525,7 +515,7 @@ public sealed class ConfigDialog : Form
                     reset.Start();
                 };
                 load.Location = new Point(340 - load.Width - Theme.PadS, inputTop - 2);
-                load.Anchor = AnchorStyles.Top | AnchorStyles.Right;
+                load.Tag = "side";
                 group.Controls.Add(combo);
                 group.Controls.Add(load);
                 _inputs[f.Key] = combo;
@@ -537,16 +527,16 @@ public sealed class ConfigDialog : Form
                 {
                     Location = new Point(Theme.PadS, inputTop),
                     Width = 340 - Theme.PadS * 3 - 34,
-                    Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right,
-                    Font = Theme.Ui,
+                                        Font = Theme.Ui,
                     UseSystemPasswordChar = true,
                     Text = StrVal(f),
                 };
                 var eye = new Button
                 {
                     Text = "👁",
-                    Location = new Point(tb.Right + Theme.BtnGap, inputTop - 2),
+                    Location = new Point(340 - 28 - Theme.PadS, inputTop - 2),
                     Size = new Size(28, inputHeight),
+                    Tag = "side",
                     FlatStyle = FlatStyle.Flat,
                     BackColor = Theme.Bg3,
                     ForeColor = Theme.Text2,
@@ -568,8 +558,7 @@ public sealed class ConfigDialog : Form
                 {
                     Location = new Point(Theme.PadS, inputTop),
                     Width = 340 - Theme.PadS * 2,
-                    Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right,
-                    Font = Theme.Ui,
+                                        Font = Theme.Ui,
                     Text = StrVal(f),
                 };
                 if (f.Type == "number")
