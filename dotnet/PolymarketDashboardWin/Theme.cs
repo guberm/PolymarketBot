@@ -39,8 +39,8 @@ public static class Theme
     public static Color Border = Color.FromArgb(52, 66, 96);
     public static Color Border2 = Color.FromArgb(62, 78, 112);
     public static Color Text = Color.FromArgb(212, 223, 240);
-    public static Color Text2 = Color.FromArgb(122, 143, 168);
-    public static Color Text3 = Color.FromArgb(74, 95, 122);
+    public static Color Text2 = Color.FromArgb(150, 166, 188);
+    public static Color Text3 = Color.FromArgb(118, 136, 160);
     public static Color Green = Color.FromArgb(16, 185, 129);
     public static Color Green2 = Color.FromArgb(6, 95, 70);
     public static Color Red = Color.FromArgb(239, 68, 68);

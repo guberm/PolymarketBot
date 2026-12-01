@@ -1121,7 +1121,7 @@ public sealed class MainForm : Form
             {
                 Text = item.Detail,
                 Font = Theme.UiSmall,
-                ForeColor = Theme.Text3,
+                ForeColor = Theme.Text2,
                 AutoSize = false,
                 MaximumSize = new Size(300, 0),
                 Location = new Point(16, title.Bottom),

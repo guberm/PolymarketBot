@@ -382,12 +382,12 @@ public sealed class ConfigDialog : Form
         {
             case "bool":
             {
-                group.Height = 46;
+                group.Height = 42;
                 var cb = new DarkControls.DarkToggle
                 {
                     Text = "",
-                    Location = new Point(340 - 24 - Theme.PadS, Theme.PadS + 2),
-                    Size = new Size(24, 22),
+                    Location = new Point(340 - 22 - Theme.PadS, Theme.PadS + 2),
+                    Size = new Size(20, 20),
                     Checked = BoolVal(f),
                 };
                 cb.Tag = "side";

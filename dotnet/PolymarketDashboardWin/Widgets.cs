@@ -308,7 +308,7 @@ public static class Widgets
         private void SizeToText()
         {
             // bare Control has no default width — size to the label (box + text)
-            Width = string.IsNullOrEmpty(Text) ? 24 : 14 + 6 + TextRenderer.MeasureText(Text, Font).Width + Theme.PadS;
+            Width = string.IsNullOrEmpty(Text) ? 20 : 12 + 6 + TextRenderer.MeasureText(Text, Font).Width + Theme.PadS;
         }
     }
 }
@@ -429,7 +429,7 @@ public static class DarkControls
             // support transparent backgrounds
             ForeColor = Theme.Text;
             Cursor = Cursors.Hand;
-            Height = 22;
+            Height = 20;
             SizeToText();
         }
 
@@ -443,11 +443,11 @@ public static class DarkControls
         {
             var g = e.Graphics;
             g.SmoothingMode = SmoothingMode.AntiAlias;
-            var box = new Rectangle(0, (Height - 14) / 2, 14, 14);
+            var box = new Rectangle(0, (Height - 12) / 2, 12, 12);
             using var bgBrush = new SolidBrush(_checked ? Theme.Blue2 : Theme.Bg3);
             using var path = Widgets.Rounded(box, 3);
             g.FillPath(bgBrush, path);
-            using var border = new Pen(_checked ? Theme.Blue : Theme.Text3);
+            using var border = new Pen(_checked ? Theme.Blue : Theme.Text2);
             g.DrawPath(border, path);
             if (_checked)
                 TextRenderer.DrawText(g, "✓", Font,
@@ -464,7 +464,7 @@ public static class DarkControls
         private void SizeToText()
         {
             // bare Control has no default width — size to the label (box + text)
-            Width = string.IsNullOrEmpty(Text) ? 24 : 14 + 6 + TextRenderer.MeasureText(Text, Font).Width + Theme.PadS;
+            Width = string.IsNullOrEmpty(Text) ? 20 : 12 + 6 + TextRenderer.MeasureText(Text, Font).Width + Theme.PadS;
         }
     }
 }
