@@ -110,12 +110,21 @@ public static class Widgets
         protected override void OnResize(EventArgs eventargs)
         {
             base.OnResize(eventargs);
-            // keep room for header widgets: cap the title with ellipsis
-            if (_titleLabel.Right > Width - 56 && Width > 80)
+            // cap the title only when header widgets need the room; restore otherwise
+            var maxTitle = Width - Theme.PadM - 56;
+            var preferred = TextRenderer.MeasureText(_titleLabel.Text, _titleLabel.Font).Width + 4;
+            if (maxTitle >= preferred)
             {
+                _titleLabel.AutoEllipsis = false;
+                _titleLabel.AutoSize = true;
+                _titleLabel.Dock = DockStyle.Left;
+            }
+            else if (Width > 80)
+            {
+                _titleLabel.Dock = DockStyle.None;
                 _titleLabel.AutoSize = false;
-                _titleLabel.SetBounds(Theme.PadM, 4, Width - Theme.PadM - 56, 20);
                 _titleLabel.AutoEllipsis = true;
+                _titleLabel.SetBounds(Theme.PadM, 4, Math.Max(30, maxTitle), 20);
             }
         }
 

@@ -71,6 +71,7 @@ public sealed class MainForm : Form
         BorderStyle = BorderStyle.None,
         Font = Theme.MonoSmall,
         WordWrap = false,
+        ScrollBars = ScrollBars.Both,
         DetectUrls = false,
     };
     private readonly CheckBox _autoscroll = new() { Text = I18n.T("autoScroll"), AutoSize = true, Checked = true, ForeColor = Theme.Text3 };
@@ -118,6 +119,7 @@ public sealed class MainForm : Form
         _historyMode = _settings.GetStr("history-mode", "equity");
         I18n.Lang = _settings.GetStr("lang", "ru");
         Theme.Apply(_settings.GetStr("theme", "dark") == "light");
+        _autoscroll.Text = I18n.T("autoScroll");
 
         BuildHeader();
         BuildStats();
@@ -284,12 +286,14 @@ public sealed class MainForm : Form
             BackColor = Theme.Bg,
         };
         var pnlCard = new Widgets.Card(I18n.T("cumulativePnl")) { Dock = DockStyle.Fill };
+        _pnlChart.Dock = DockStyle.Fill;
         pnlCard.Body.Controls.Add(_pnlChart);
         _pnlSummary.Dock = DockStyle.Bottom;
         _pnlSummary.Height = 18;
         pnlCard.Body.Controls.Add(_pnlSummary);
         chartsRow.Panel1.Controls.Add(pnlCard);
         var catCard = new Widgets.Card(I18n.T("exposureByCategory")) { Dock = DockStyle.Fill };
+        _catChart.Dock = DockStyle.Fill;
         catCard.Body.Controls.Add(_catChart);
         _catSummary.Dock = DockStyle.Bottom;
         _catSummary.Height = 18;
@@ -1091,8 +1095,9 @@ public sealed class MainForm : Form
     {
         public AttentionRow(DashboardModel.AttentionItem item, Color color)
         {
-            AutoSize = true;
+            Width = 320;
             BackColor = Color.Transparent;
+            ParentChanged += (_, _) => Stretch();
             var title = new Label
             {
                 Text = I18n.AttentionTitle(item.Code) is { Length: > 0 } t ? t : item.Title,
@@ -1125,6 +1130,20 @@ public sealed class MainForm : Form
                 e.Graphics.FillEllipse(b, 4, 4, 8, 8);
             };
         }
+
+        private void Stretch()
+        {
+            if (Parent is { } p)
+            {
+                Width = Math.Max(120, p.ClientSize.Width - Theme.PadS * 2);
+                foreach (Control c in Controls) c.MaximumSize = new Size(Width - 20, 0);
+                p.Resize -= OnParentResize;
+                p.Resize += OnParentResize;
+                Height = Controls.OfType<Label>().Max(l => l.Bottom) + Theme.PadXs;
+            }
+        }
+
+        private void OnParentResize(object? sender, EventArgs e) => Stretch();
     }
 
     // ── provider health ────────────────────────────────────────────────
@@ -1146,7 +1165,7 @@ public sealed class MainForm : Form
             var calibration = row.Brier == null ? samples : $"{samples} · Brier {row.Brier:0.000}";
             var weight = row.Weight == null ? "" : $" · w {row.Weight * 100:0}%";
 
-            var panel = new Panel { Height = 40, Width = 320, Margin = new Padding(Theme.PadS, 2, Theme.PadS, 2), BackColor = Color.Transparent };
+            var panel = new Panel { Height = 40, Width = _providerList.ClientSize.Width - Theme.PadS * 2, Margin = new Padding(Theme.PadS, 2, Theme.PadS, 2), BackColor = Color.Transparent };
             var name = new Label
             {
                 Text = DashboardModel.ProviderNames.GetValueOrDefault(row.Provider, row.Provider),

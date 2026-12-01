@@ -54,7 +54,8 @@ public sealed class LineChart : Control
         var plot = new Rectangle(padL, padT, Math.Max(1, Width - padL - padR), Math.Max(1, Height - padT - padB));
 
         using var gridPen = new Pen(Color.FromArgb(120, Theme.Border), 1f);
-        using var tickFont = Theme.MonoTiny;
+        // tickFont is the shared Theme.MonoTiny — never dispose shared fonts
+        var tickFont = Theme.MonoTiny;
         using var tickBrush = new SolidBrush(Theme.Text3);
 
         double min, max;
@@ -119,7 +120,7 @@ public sealed class LineChart : Control
         else
         {
             var empty = I18n.T("emptyWaiting");
-            using var f = Theme.UiSmall;
+            var f = Theme.UiSmall;
             var sz = g.MeasureString(empty, f);
             using var b = new SolidBrush(Theme.Text3);
             g.DrawString(empty, f, b, (Width - sz.Width) / 2, (Height - sz.Height) / 2);
@@ -158,7 +159,7 @@ public sealed class DonutChart : Control
 
         if (_entries.Length == 0)
         {
-            using var f = Theme.UiSmall;
+            var f = Theme.UiSmall;
             using var b = new SolidBrush(Theme.Text3);
             var text = I18n.T("catEmpty");
             var sz = g.MeasureString(text, f);
@@ -186,8 +187,8 @@ public sealed class DonutChart : Control
             (int)(donut.Width * 0.35), (int)(donut.Height * 0.35));
         using (var cutBrush = new SolidBrush(Theme.Bg2)) g.FillEllipse(cutBrush, cut);
 
-        // legend at right
-        using var nameFont = Theme.MonoTiny;
+        // legend at right — shared font, do not dispose
+        var nameFont = Theme.MonoTiny;
         using var nameBrush = new SolidBrush(Theme.Text2);
         using var valBrush = new SolidBrush(Theme.Text);
         var y = donut.Top + 4;
