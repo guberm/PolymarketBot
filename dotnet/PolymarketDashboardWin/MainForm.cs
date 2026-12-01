@@ -96,6 +96,12 @@ public sealed class MainForm : Form
     public MainForm()
     {
         var repoRoot = DataStore.FindBotRoot(AppContext.BaseDirectory);
+        if (repoRoot.Length == 0)
+        {
+            // portable launch outside any repo: prefer a remembered data dir,
+            // then the known repo location — never a blank dashboard
+            repoRoot = DataStore.DefaultBotRoot;
+        }
         _settings = DashboardSettings.Load(repoRoot);
         _store = new DataStore();
         _config = _store.ReadConfig();

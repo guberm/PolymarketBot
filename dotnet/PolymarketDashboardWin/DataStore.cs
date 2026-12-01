@@ -44,8 +44,14 @@ public sealed class DataStore : IDisposable
 
     public static string FindDataDir(string startDir) => Path.Combine(FindBotRoot(startDir), "data");
 
+    /// <summary>Known bot repo location — portable exe launches (e.g. from
+    /// Downloads) have no repo in their parent chain and fall back to this.</summary>
+    public static readonly string DefaultBotRoot =
+        @"C:\Users\michael.guber\Desktop\my repos\polymarket_bot";
+
     /// <summary>Walks up until a directory that holds the bot config or a
-    /// live data dir — the native dashboard may run from bin/ or repo root.</summary>
+    /// live data dir — the native dashboard may run from bin/ or repo root.
+    /// Returns "" when nothing is found (caller decides on the fallback).</summary>
     public static string FindBotRoot(string startDir)
     {
         for (var d = new DirectoryInfo(startDir); d is not null; d = d.Parent)
@@ -53,7 +59,8 @@ public sealed class DataStore : IDisposable
             if (File.Exists(Path.Combine(d.FullName, "polymarket_bot_config.json"))) return d.FullName;
             if (File.Exists(Path.Combine(d.FullName, "data", "portfolio.json"))) return d.FullName;
         }
-        return startDir;
+        if (File.Exists(Path.Combine(DefaultBotRoot, "polymarket_bot_config.json"))) return DefaultBotRoot;
+        return "";
     }
 
     // ── readers ────────────────────────────────────────────────────────

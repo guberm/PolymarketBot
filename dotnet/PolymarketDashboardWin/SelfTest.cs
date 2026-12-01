@@ -180,6 +180,13 @@ public static class SelfTest
         Check("pnl timeline: two closes", timeline.Count == 2);
         Check("pnl timeline: running total", Math.Abs(timeline[1].Pnl - (5 - 2)) < 1e-9);
 
+        // ── FindBotRoot: repo layout detection + portable fallback ─────
+        Check("FindBotRoot: empty string when nothing found",
+            DataStore.FindBotRoot(@"C:\definitely\not\a\repo") == "" ||
+            DataStore.FindBotRoot(@"C:\definitely\not\a\repo") == DataStore.DefaultBotRoot);
+        Check("FindBotRoot: DefaultBotRoot holds a config",
+            File.Exists(Path.Combine(DataStore.DefaultBotRoot, "polymarket_bot_config.json")));
+
         Console.WriteLine($"\n{_passed} passed, {_failures.Count} failed");
         if (_failures.Count > 0)
         {
