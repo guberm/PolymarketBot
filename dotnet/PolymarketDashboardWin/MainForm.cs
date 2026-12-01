@@ -251,13 +251,17 @@ public sealed class MainForm : Form
 
         _mainSplit = main;
         main.SplitterMoved += (_, _) =>
-            _settings.Set("panel-left-w", JsonSerializer.SerializeToNode((int)main.SplitterDistance));
+        {
+            // keep the right column usable when the user drags the splitter
+            var d = Math.Min(main.SplitterDistance, Math.Max(600, main.Width - 486));
+            _settings.Set("panel-left-w", JsonSerializer.SerializeToNode((int)d));
+        });
 
-        // restore saved width (Electron key: panel-left-w)
+        // restore saved width (Electron key: panel-left-w) — right column keeps ≥480px
         var savedW = _settings.GetInt("panel-left-w", 0);
         Load += (_, _) =>
         {
-            if (savedW > 600) main.SplitterDistance = DashboardModel.ClampPaneSize(savedW, 600, main.Width - 326);
+            if (savedW > 600) main.SplitterDistance = DashboardModel.ClampPaneSize(savedW, 600, Math.Max(600, main.Width - 486));
         };
     }
 
@@ -1144,10 +1148,16 @@ public sealed class MainForm : Form
             if (Parent is { } p)
             {
                 Width = Math.Max(120, p.ClientSize.Width - Theme.PadS * 2);
+                var textWidth = Math.Max(60, Width - 18);
                 foreach (Control c in Controls)
                 {
-                    c.MaximumSize = new Size(Width - 18, 0);
-                    if (c is Label l) { l.Width = Width - 18; l.Left = 16; }
+                    if (c is Label l)
+                    {
+                        l.Width = textWidth;
+                        l.Height = TextRenderer.MeasureText(l.Text, l.Font,
+                            new Size(textWidth, int.MaxValue), TextFormatFlags.WordBreak).Height + 2;
+                        l.Left = 16;
+                    }
                 }
                 p.Resize -= OnParentResize;
                 p.Resize += OnParentResize;
@@ -1185,7 +1195,7 @@ public sealed class MainForm : Form
                 ForeColor = Theme.Text,
                 AutoSize = false,
                 AutoEllipsis = true,
-                Size = new Size(panel.Width - 170, 16),
+                Size = new Size(Math.Max(60, panel.Width - 170), 16),
                 Location = new Point(0, 0),
             };
             var sub = new Label
@@ -1222,9 +1232,11 @@ public sealed class MainForm : Form
             {
                 if (row.Controls.Count < 4) continue;
                 row.Width = Math.Max(80, _providerList.ClientSize.Width - Theme.PadS * 2);
+                var name = row.Controls[0];
                 var state = row.Controls[2];
                 var prob = row.Controls[3];
-                state.Left = Math.Max(0, row.Width - 150);
+                name.Width = Math.Max(60, row.Width - 170);
+                state.Left = Math.Max(name.Right + 2, Math.Max(0, row.Width - 150));
                 prob.Left = Math.Max(state.Right + 2, row.Width - 60);
             }
         }

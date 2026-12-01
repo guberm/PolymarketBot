@@ -216,7 +216,7 @@ public static class Widgets
     // ── risk meter row ─────────────────────────────────────────────────
     public sealed class RiskMeter : Control
     {
-        private readonly Label _label = new() { Font = Theme.Ui, AutoSize = false, AutoEllipsis = true, BackColor = Theme.Bg2, ForeColor = Theme.Text };
+        private readonly Label _label = new() { Font = Theme.UiSmall, AutoSize = false, AutoEllipsis = true, BackColor = Theme.Bg2, ForeColor = Theme.Text };
         private readonly Label _val = new() { Font = Theme.MonoTiny, AutoSize = false, AutoEllipsis = true, BackColor = Theme.Bg2, ForeColor = Theme.Text, TextAlign = ContentAlignment.MiddleRight };
         private readonly Panel _track = new() { Height = 6, BackColor = Theme.Bg3 };
 
@@ -234,9 +234,9 @@ public static class Widgets
 
         private void LayoutChildren()
         {
-            // fixed halves with ellipsis — label and value can never collide
-            _label.SetBounds(0, 0, Math.Max(40, Width / 2), 16);
-            _val.SetBounds(Math.Max(40, Width / 2), 0, Math.Max(40, Width - Width / 2), 16);
+            // label gets 60% (smaller font), value 40% — no collision, less ellipsis
+            _label.SetBounds(0, 0, Math.Max(40, Width * 6 / 10), 16);
+            _val.SetBounds(Math.Max(40, Width * 6 / 10), 0, Math.Max(40, Width - Width * 6 / 10), 16);
             _track.SetBounds(0, 20, Width, 6);
         }
 
