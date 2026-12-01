@@ -1767,6 +1767,16 @@ public sealed class MainForm : Form
         };
     }
 
+    private const int WM_EXITSIZEMOVE = 0x0232;
+
+    protected override void WndProc(ref Message m)
+    {
+        base.WndProc(ref m);
+        // конец перетаскивания/ресайза: WinForms ResizeEnd при move не срабатывает —
+        // окно, утащенное на меньший монитор, оставалось больше экрана и обрезалось
+        if (m.Msg == WM_EXITSIZEMOVE && WindowState == FormWindowState.Normal) ClampToScreen();
+    }
+
     protected override void OnFormClosing(FormClosingEventArgs e)
     {
         _tray?.Dispose();
