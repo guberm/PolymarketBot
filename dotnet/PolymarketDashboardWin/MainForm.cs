@@ -109,7 +109,7 @@ public sealed class MainForm : Form
         _notifications = new NotificationCenter(_settings);
 
         Text = "Polymarket Bot Dashboard";
-        Icon = null;
+        Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); // exe icon (app.ico)
         MinimumSize = new Size(1280, 720);
         Size = new Size(1680, 980);
         StartPosition = FormStartPosition.CenterScreen;
