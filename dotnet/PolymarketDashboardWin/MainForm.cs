@@ -722,6 +722,7 @@ public sealed class MainForm : Form
     private void SafeRefresh() => BeginInvoke(async () => await RefreshAll());
 
     private string? _lastRenderSig;
+    private string? _providerSig, _exitSig, _attentionSig;
 
     /// <summary>Вписывает окно в рабочую область экрана — при смене разрешения
     /// панель больше не остаётся за краем экрана.</summary>
@@ -1050,6 +1051,14 @@ public sealed class MainForm : Form
     // ── exit breakdown ─────────────────────────────────────────────────
     private void RenderExitBreakdown()
     {
+        var sellsAll = _trades
+            .Where(t => DashboardModel.Str(t, "action") == "SELL" && DashboardModel.Str(t, "exit_reason").Length > 0)
+            .ToList();
+        var exitSig = JsonSerializer.Serialize(new { n = sellsAll.Count, I18n.Lang,
+            reasons = sellsAll.GroupBy(t => DashboardModel.Str(t, "exit_reason")).ToDictionary(g => g.Key, g => g.Count()) });
+        if (exitSig == _exitSig && _exitList.Controls.Count > 0) return;
+        _exitSig = exitSig;
+        _exitList.SuspendLayout();
         _exitList.Controls.Clear();
         var sells = _trades
             .Where(t => DashboardModel.Str(t, "action") == "SELL" && DashboardModel.Str(t, "exit_reason").Length > 0)
@@ -1155,15 +1164,20 @@ public sealed class MainForm : Form
         }
 
         private void OnParentResize(object? sender, EventArgs e) => Stretch();
+        _exitList.ResumeLayout();
     }
 
     // ── attention ──────────────────────────────────────────────────────
     private void RenderAttention()
     {
         var items = DashboardModel.BuildAttention(_portfolio, _pendingOrders, _logEntries, _config);
+        var attSig = JsonSerializer.Serialize(new { I18n.Lang, items = items.Select(i => new { i.Code, i.Severity, i.Title, i.Detail }) });
+        if (attSig == _attentionSig && _attentionList.Controls.Count > 0) return;
+        _attentionSig = attSig;
         _attentionCount.Text = items.Count.ToString();
         _attentionCount.BackColor = items.Any(x => x.Severity == "critical") ? Theme.Red2
             : items.Count > 0 ? Theme.Amber2 : Theme.Green2;
+        _attentionList.SuspendLayout();
         _attentionList.Controls.Clear();
         if (items.Count == 0)
         {
@@ -1250,6 +1264,7 @@ public sealed class MainForm : Form
         }
 
         private void OnParentResize(object? sender, EventArgs e) => Stretch();
+        _attentionList.ResumeLayout();
     }
 
     // ── provider health ────────────────────────────────────────────────
@@ -1258,6 +1273,11 @@ public sealed class MainForm : Form
         var rows = DashboardModel.BuildProviderHealth(_estimates, _logEntries, _config);
         var configured = rows.Where(r => r.Configured || r.Enabled).ToList();
         var visible = configured.Count > 0 ? configured : rows;
+        var provSig = JsonSerializer.Serialize(new { I18n.Lang, width = _providerList.ClientSize.Width,
+            rows = visible.Select(r => new { r.Provider, r.Degraded, r.Configured, r.Enabled, r.LastProbability, r.SampleCount, r.Brier, r.Weight }) });
+        if (provSig == _providerSig && _providerList.Controls.Count > 0) return;
+        _providerSig = provSig;
+        _providerList.SuspendLayout();
         _providerList.Controls.Clear();
         foreach (var row in visible)
         {
@@ -1330,6 +1350,7 @@ public sealed class MainForm : Form
         bool Bool(string key) => DashboardModel.TryGet(_config, key, out var el) && el.ValueKind == JsonValueKind.True;
         double Num(string key, double def) => DashboardModel.TryGet(_config, key, out var el) && el.ValueKind == JsonValueKind.Number
             ? el.GetDouble() : def;
+        _providerList.ResumeLayout();
     }
 
     // ── charts ─────────────────────────────────────────────────────────
