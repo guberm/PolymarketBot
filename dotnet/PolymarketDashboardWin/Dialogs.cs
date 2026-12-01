@@ -194,7 +194,7 @@ public sealed class PositionDialog : Form
             (I18n.T("posCostValue"), $"{I18n.FmtUsd(DashboardModel.Num(position, "size_usd"))} / {I18n.FmtUsd(shares * current)}"),
             (I18n.T("posLiquidation"), depthOk ? I18n.FmtUsd(liquidation != 0 ? liquidation : shares * current) : I18n.T("posUnavailable")),
             (I18n.T("posUnrealized"), I18n.FmtSignedUsd(DashboardModel.Num(position, "unrealized_pnl"))),
-            (I18n.T("posQuoteHealth"), $"{DashboardModel.Num(position, "quote_age_seconds"):0.0}s · {DashboardModel.Num(position, "quote_failures"):0} failures · {depthOk ? I18n.T("posDepthOk") : I18n.T("posDepthIncomplete")}"),
+            (I18n.T("posQuoteHealth"), $"{DashboardModel.Num(position, "quote_age_seconds"):0.0}s · {DashboardModel.Num(position, "quote_failures"):0} failures · {(depthOk ? I18n.T("posDepthOk") : I18n.T("posDepthIncomplete"))}"),
             (I18n.T("posOpened"), DashboardModel.TryGet(position, "opened_at", out var oa) && oa.ValueKind == JsonValueKind.Number ? I18n.FmtTime(oa.GetDouble(), I18n.Lang) : "—"),
             (I18n.T("posOrderId"), DashboardModel.Str(position, "order_id") is { Length: > 0 } oid ? oid : "—"),
         };
