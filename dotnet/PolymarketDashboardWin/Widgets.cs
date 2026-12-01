@@ -128,7 +128,10 @@ public static class Widgets
             }
         }
 
-        protected override void OnPaintBackground(PaintEventArgs e) { /* double buffer via OnPaint */ }
+        protected override void OnPaintBackground(PaintEventArgs e)
+        {
+            e.Graphics.Clear(BackColor);
+        }
 
         protected override void OnPaint(PaintEventArgs e)
         {
@@ -213,13 +216,15 @@ public static class Widgets
     // ── risk meter row ─────────────────────────────────────────────────
     public sealed class RiskMeter : Control
     {
-        private readonly Label _label = new() { Font = Theme.Ui, AutoSize = false, AutoEllipsis = true, BackColor = Color.Transparent };
-        private readonly Label _val = new() { Font = Theme.MonoTiny, AutoSize = false, AutoEllipsis = true, BackColor = Color.Transparent, TextAlign = ContentAlignment.MiddleRight };
+        private readonly Label _label = new() { Font = Theme.Ui, AutoSize = false, AutoEllipsis = true, BackColor = Theme.Bg2, ForeColor = Theme.Text };
+        private readonly Label _val = new() { Font = Theme.MonoTiny, AutoSize = false, AutoEllipsis = true, BackColor = Theme.Bg2, ForeColor = Theme.Text, TextAlign = ContentAlignment.MiddleRight };
         private readonly Panel _track = new() { Height = 6, BackColor = Theme.Bg3 };
 
         public RiskMeter()
         {
             SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint, true);
+            BackColor = Theme.Bg2;
+            ForeColor = Theme.Text;
             Height = 34;
             Controls.Add(_label);
             Controls.Add(_val);

@@ -31,12 +31,13 @@ public static class Theme
     public static Font MonoTiny = new("Consolas", 8F);
 
     // Palette — dark defaults, light overrides via Light()
-    public static Color Bg = Color.FromArgb(10, 14, 26);
-    public static Color Bg1 = Color.FromArgb(15, 21, 35);
-    public static Color Bg2 = Color.FromArgb(20, 27, 45);
-    public static Color Bg3 = Color.FromArgb(26, 34, 53);
-    public static Color Border = Color.FromArgb(30, 45, 69);
-    public static Color Border2 = Color.FromArgb(37, 53, 72);
+    // Dark palette lifted ~+12 brightness — pure #0a0e1a read as "too dark"
+    public static Color Bg = Color.FromArgb(22, 28, 44);
+    public static Color Bg1 = Color.FromArgb(28, 35, 55);
+    public static Color Bg2 = Color.FromArgb(34, 43, 66);
+    public static Color Bg3 = Color.FromArgb(42, 52, 79);
+    public static Color Border = Color.FromArgb(52, 66, 96);
+    public static Color Border2 = Color.FromArgb(62, 78, 112);
     public static Color Text = Color.FromArgb(212, 223, 240);
     public static Color Text2 = Color.FromArgb(122, 143, 168);
     public static Color Text3 = Color.FromArgb(74, 95, 122);
@@ -91,6 +92,34 @@ public static class Theme
             case CheckBox or RadioButton:
                 c.ForeColor = Text;
                 break;
+        }
+    }
+
+    // ── dark scrollbars: WinForms scrollbars are always system-light; the
+    // uxtheme "DarkMode_Explorer" variant themes them on Win10 1809+ ──
+    [System.Runtime.InteropServices.DllImport("uxtheme.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
+    private static extern int SetWindowTheme(IntPtr hWnd, string? subAppName, string? subIdList);
+
+    /// <summary>Themes scrollbars of scrollable controls to match the current
+    /// palette. Re-apply after handle recreation and on theme switch.</summary>
+    public static void ApplyScrollbars(Control root)
+    {
+        var theme = IsLight ? "Explorer" : "DarkMode_Explorer";
+        ApplyRecursive(root, theme);
+    }
+
+    private static void ApplyRecursive(Control root, string theme)
+    {
+        foreach (Control c in root.Controls)
+        {
+            if (c is DataGridView or RichTextBox or (ScrollableControl sc and { AutoScroll: true }))
+            {
+                var hook = (EventHandler?)null;
+                void Apply(object? s, EventArgs e) => SetWindowTheme(c.Handle, theme, null);
+                c.HandleCreated += Apply;
+                if (c.IsHandleCreated) Apply(null, EventArgs.Empty);
+            }
+            ApplyRecursive(c, theme);
         }
     }
 

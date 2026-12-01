@@ -45,7 +45,7 @@ public sealed class MainForm : Form
         AutoSize = true,
         AutoSizeMode = AutoSizeMode.GrowAndShrink,
         Margin = new Padding(0),
-        BackColor = Color.Transparent,
+        BackColor = Theme.Bg2,
     };
     private readonly LineChart _pnlChart = new();
     private readonly Label _pnlSummary = MakeSummary();
@@ -152,13 +152,14 @@ public sealed class MainForm : Form
             _store.SetDataDir(Path.Combine(_settings.RepoRoot, "data"));
             _dataDirLabel.Text = _store.DataDir;
             WireEvents();
+            Theme.ApplyScrollbars(this);
             await RefreshAll();
             _refreshTimer.Start();
         };
     }
 
     // ── header ─────────────────────────────────────────────────────────
-    private readonly Panel _headerRight = new() { Dock = DockStyle.Right, BackColor = Color.Transparent, Height = Theme.HeaderH };
+    private readonly Panel _headerRight = new() { Dock = DockStyle.Right, BackColor = Theme.Bg1, Height = Theme.HeaderH };
 
     private void BuildHeader()
     {
@@ -175,7 +176,7 @@ public sealed class MainForm : Form
             FlowDirection = FlowDirection.LeftToRight,
             WrapContents = false,
             AutoScroll = false,
-            BackColor = Color.Transparent,
+            BackColor = Theme.Bg1,
         };
         foreach (var c in new Control[]
                  {
@@ -326,7 +327,7 @@ public sealed class MainForm : Form
         var tradesCard = new Widgets.Card(I18n.T("tradeHistory")) { Dock = DockStyle.Fill };
         _tradesCount.Text = "0";
         tradesCard.Header.Controls.Add(_tradesCount);
-        PositionHeaderRow(tradesCard, _tradesCount, new Panel { Width = 0, Height = 0, BackColor = Color.Transparent });
+        PositionHeaderRow(tradesCard, _tradesCount, new Panel { Width = 0, Height = 0, BackColor = Theme.Bg2 });
         BuildTradesGrid(tradesCard);
         histTrades.Panel2.Controls.Add(tradesCard);
         bottom.Panel2.Controls.Add(histTrades);
@@ -363,7 +364,7 @@ public sealed class MainForm : Form
             Anchor = AnchorStyles.Right,
             FlowDirection = FlowDirection.LeftToRight,
             WrapContents = false,
-            BackColor = Color.Transparent,
+            BackColor = Theme.Bg2,
             Margin = new Padding(0),
         };
         for (var i = 0; i < modes.Length; i++)
@@ -470,7 +471,7 @@ public sealed class MainForm : Form
         upper.Controls.Add(providersCard, 1, 0);
 
         var riskCard = new Widgets.Card(I18n.T("riskLimits")) { Dock = DockStyle.Fill, Margin = new Padding(0, 0, Theme.CardGap, 0) };
-        var riskGrid = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, BackColor = Color.Transparent, AutoScroll = true };
+        var riskGrid = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, BackColor = Theme.Bg2, AutoScroll = true };
         for (var i = 0; i < 8; i++)
         {
             var meter = new Widgets.RiskMeter { Dock = DockStyle.Top, Height = 34, Margin = new Padding(Theme.PadS, 2, Theme.PadS, 2) };
@@ -495,7 +496,7 @@ public sealed class MainForm : Form
             FlowDirection = FlowDirection.RightToLeft,
             WrapContents = true,
             AutoSize = false,
-            BackColor = Color.Transparent,
+            BackColor = Theme.Bg2,
             Margin = new Padding(0),
         };
         _autoscroll.Margin = new Padding(0, 6, Theme.BtnGap, 0);
@@ -656,7 +657,7 @@ public sealed class MainForm : Form
         FlowDirection = FlowDirection.TopDown,
         WrapContents = false,
         AutoScroll = true,
-        BackColor = Color.Transparent,
+        BackColor = Theme.Bg2,
     };
 
     private string GetCatColor(string cat)
@@ -997,7 +998,7 @@ public sealed class MainForm : Form
         {
             Height = 30;
             Width = 320;
-            BackColor = Color.Transparent;
+            BackColor = Theme.Bg2;
             ParentChanged += (_, _) => Stretch();
             Resize += (_, _) => Invalidate();
             var label = new Label
@@ -1103,7 +1104,7 @@ public sealed class MainForm : Form
         public AttentionRow(DashboardModel.AttentionItem item, Color color)
         {
             Width = 320;
-            BackColor = Color.Transparent;
+            BackColor = Theme.Bg2;
             ParentChanged += (_, _) => Stretch();
             var title = new Label
             {
@@ -1172,7 +1173,7 @@ public sealed class MainForm : Form
             var calibration = row.Brier == null ? samples : $"{samples} · Brier {row.Brier:0.000}";
             var weight = row.Weight == null ? "" : $" · w {row.Weight * 100:0}%";
 
-            var panel = new Panel { Height = 40, Width = _providerList.ClientSize.Width - Theme.PadS * 2, Margin = new Padding(Theme.PadS, 2, Theme.PadS, 2), BackColor = Color.Transparent };
+            var panel = new Panel { Height = 40, Width = _providerList.ClientSize.Width - Theme.PadS * 2, Margin = new Padding(Theme.PadS, 2, Theme.PadS, 2), BackColor = Theme.Bg2 };
             var name = new Label
             {
                 Text = DashboardModel.ProviderNames.GetValueOrDefault(row.Provider, row.Provider),
@@ -1516,6 +1517,7 @@ public sealed class MainForm : Form
         _themeBtn.Text = Theme.IsLight ? "🌙" : "☀";
         ApplyThemeRecursive(this);
         foreach (var action in _restyle) action();
+        Theme.ApplyScrollbars(this);
         Invalidate(true);
     }
 
@@ -1549,7 +1551,6 @@ public sealed class MainForm : Form
             {
                 c.BackColor = Theme.Bg;
             }
-            if (c is Panel tp && tp.BackColor == Color.Transparent) { /* keep transparent */ }
             ApplyThemeRecursive(c);
         }
     }
