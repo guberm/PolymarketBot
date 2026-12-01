@@ -330,9 +330,23 @@ public sealed class ConfigDialog : Form
                     var anchorRight = (child.Anchor & AnchorStyles.Right) != 0;
                     var anchorLeft = (child.Anchor & AnchorStyles.Left) != 0;
                     if (anchorRight && !anchorLeft)
+                    {
                         child.Left = group.Width - child.Width - Theme.PadS;
+                    }
                     else if (anchorRight && anchorLeft && child.Width > 0)
-                        child.Width = group.Width - child.Left - Theme.PadS;
+                    {
+                        // leave room for same-row right-anchored companions (eye/load buttons)
+                        var reserved = group.Width - Theme.PadS;
+                        foreach (Control other in group.Controls)
+                        {
+                            if (other == child) continue;
+                            var otherRightOnly = (other.Anchor & AnchorStyles.Right) != 0 &&
+                                                 (other.Anchor & AnchorStyles.Left) == 0;
+                            if (otherRightOnly && Math.Abs(other.Top - child.Top) < 8)
+                                reserved = Math.Min(reserved, other.Left - Theme.BtnGap);
+                        }
+                        child.Width = Math.Max(40, reserved - child.Left);
+                    }
                 }
                 if (colIdx == cols) { colIdx = 0; rowStartY = y; rowH = 0; }
                 group.Location = new Point(colIdx * (groupWidth + Theme.CardGap), rowStartY);
