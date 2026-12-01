@@ -600,6 +600,7 @@ public sealed class MainForm : Form
         }
         card.Header.Resize += (_, _) => Layout();
         count.TextChanged += (_, _) => Layout();
+        card._titleLabel.SizeChanged += (_, _) => Layout();
         Layout();
     }
 
