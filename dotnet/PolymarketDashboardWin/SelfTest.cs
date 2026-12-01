@@ -105,7 +105,7 @@ public static class SelfTest
 
         // ── parseProcessLogChunk ───────────────────────────────────────
         var chunk = "{\"timestamp\":\"2026-12-01T10:00:00Z\",\"level\":\"INFO\",\"message\":\"hello\"}\n" +
-                    "[08:00:01 info] PolymarketBot.Services.X[5] console line\n" +
+                    "[08:00:01] info: PolymarketBot.Services.X[5] console line\n" +
                     "plain fallback line\n";
         var (entries, remaining) = DashboardModel.ParseProcessLogChunk("", chunk);
         Check("parse: json entry", entries[0].Message == "hello" && entries[0].Level == "INFO");

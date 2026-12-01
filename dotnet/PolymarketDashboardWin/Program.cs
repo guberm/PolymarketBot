@@ -77,7 +77,9 @@ internal static class Program
         form.Show();
         // audit sessions may run on a small RDP screen — force the design size
         form.SetBounds(0, 0, 1680, 980);
-        Pump(5000); // load event + data wiring + first refresh
+        Pump(1000);
+        Console.WriteLine($"audit form bounds after SetBounds: {form.Bounds}");
+        Pump(4000); // load event + data wiring + first refresh
         violations.AddRange(LayoutAudit.Audit(form));
         Console.WriteLine("=== shell geometry ===");
         LayoutAudit.DumpGeometry(form);
