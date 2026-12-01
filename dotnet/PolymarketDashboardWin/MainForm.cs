@@ -1,5 +1,6 @@
 using System.Text.Json;
 
+using System.Drawing.Drawing2D;
 using System.Globalization;
 using System.Text;
 
@@ -498,7 +499,7 @@ public sealed class MainForm : Form
         _positionsCount.Text = "0";
         card.Header.Controls.Add(_positionsCount);
         card.Header.Controls.Add(_catFilters);
-        PositionHeaderRow(card.Header, _positionsCount, _catFilters, 90);
+        PositionHeaderRow(card, _positionsCount, _catFilters);
 
         var cols = new[]
         {
