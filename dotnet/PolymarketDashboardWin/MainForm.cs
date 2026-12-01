@@ -1,246 +1,1437 @@
-using System.Diagnostics;
-using System.Text;
-using System.Text.Json.Nodes;
+using System.Text.Json;
 
 namespace PolymarketDashboard;
 
-/// <summary>Native WinForms replacement for the Electron dashboard core:
-/// process/status view, live log tail, start/stop (watchdog-aware) and the
-/// trading-knob settings editor. API-key editing stays in the old Electron
-/// dashboard or hand-editing of polymarket_bot_config.json.</summary>
+/// <summary>Native WinForms shell — full port of the Electron dashboard layout:
+/// header, 6 stat cards, left column (positions + charts + history + trades),
+/// right column (attention, providers, risk, exits) and the live log.
+/// All geometry comes from Theme tokens; splitters replace the HTML resizers.</summary>
 public sealed class MainForm : Form
 {
-    private const string Repo = @"C:\Users\michael.guber\Desktop\my repos\polymarket_bot";
-    private const string LogPath = @"C:\Users\Public\pmb-native.out";
-    private static readonly string ConfigPath = Path.Combine(Repo, "polymarket_bot_config.json");
-    private static readonly string PortfolioPath = Path.Combine(Repo, "data", "portfolio.json");
+    private readonly DashboardSettings _settings;
+    private readonly DataStore _store;
+    private readonly BotProcessService _bot;
+    private readonly NotificationCenter _notifications;
 
-    private readonly System.Windows.Forms.Timer _timer = new() { Interval = 2000 };
-    private long _logPos;
+    // header
+    private readonly Widgets.Badge _statusBadge = new();
+    private readonly Widgets.Badge _haltedBadge = new();
+    private readonly Label _dataDirLabel = new() { AutoEllipsis = true, ForeColor = Theme.Text3 };
+    private readonly Label _lastUpdated = new() { ForeColor = Theme.Text3, AutoSize = true };
+    private readonly Widgets.FlatButton _langBtn;
+    private readonly Widgets.FlatButton _themeBtn;
+    private readonly Widgets.FlatButton _configBtn;
+    private readonly Widgets.FlatButton _startStopBtn;
 
-    private readonly Label _lblProcess = new() { AutoSize = true, Font = new Font("Segoe UI", 10F, FontStyle.Bold) };
-    private readonly Label _lblWatchdog = new() { AutoSize = true };
-    private readonly ListBox _lstStatus = new() { Dock = DockStyle.Fill, Font = new Font("Consolas", 9F) };
-    private readonly TextBox _txtLog = new()
+    // stats
+    private readonly Widgets.StatCard[] _cards = new Widgets.StatCard[6];
+
+    // left column
+    private readonly DataGridView _positionsGrid = MakeGrid();
+    private readonly Label _positionsCount = MakeCountBadge();
+    private readonly Label _tradesCount = MakeCountBadge();
+    private readonly FlowLayoutPanel _catFilters = new()
     {
-        Multiline = true, ReadOnly = true, Dock = DockStyle.Fill,
-        Font = new Font("Consolas", 9F), ScrollBars = ScrollBars.Vertical,
-        BackColor = Color.FromArgb(20, 20, 24), ForeColor = Color.FromArgb(200, 210, 200),
+        FlowDirection = FlowDirection.LeftToRight,
+        WrapContents = false,
+        AutoSize = true,
+        AutoSizeMode = AutoSizeMode.GrowAndShrink,
+        Margin = new Padding(0),
+        BackColor = Color.Transparent,
     };
-    private readonly Dictionary<string, TextBox> _num = new();
-    private readonly Dictionary<string, CheckBox> _chk = new();
+    private readonly LineChart _pnlChart = new();
+    private readonly Label _pnlSummary = MakeSummary();
+    private readonly DonutChart _catChart = new();
+    private readonly Label _catSummary = MakeSummary();
+    private readonly LineChart _historyChart = new();
+    private readonly Label _historySummary = MakeSummary();
+    private readonly DataGridView _tradesGrid = MakeGrid();
+    private readonly Widgets.FlatButton[] _historyTabs = new Widgets.FlatButton[3];
+
+    // right column
+    private readonly FlowLayoutPanel _attentionList = MakeList();
+    private readonly Label _attentionCount = MakeCountBadge();
+    private readonly FlowLayoutPanel _providerList = MakeList();
+    private readonly FlowLayoutPanel _riskList = MakeList();
+    private readonly List<Widgets.RiskMeter> _riskMeters = new();
+    private readonly FlowLayoutPanel _exitList = MakeList();
+    private readonly RichTextBox _logBox = new()
+    {
+        Dock = DockStyle.Fill,
+        ReadOnly = true,
+        BackColor = Color.FromArgb(20, 20, 24),
+        BorderStyle = BorderStyle.None,
+        Font = Theme.MonoSmall,
+        WordWrap = false,
+        DetectUrls = false,
+    };
+    private readonly CheckBox _autoscroll = new() { Text = I18n.T("autoScroll"), AutoSize = true, Checked = true, ForeColor = Theme.Text3 };
+
+    // state
+    private JsonElement? _portfolio;
+    private List<JsonElement> _trades = new();
+    private List<JsonElement> _estimates = new();
+    private List<JsonElement> _pendingOrders = new();
+    private List<Dictionary<string, object>> _equityHistory = new();
+    private List<DashboardModel.LogEntry> _logEntries = new();
+    private JsonElement _config;
+    private string _historyMode = "equity";
+    private readonly HashSet<string> _hiddenCategories = new();
+    private readonly Dictionary<string, string> _catColorCache = new();
+    private int _catColorIdx;
+    private long _logClearedAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+    private bool _botRunning;
+    private readonly System.Windows.Forms.Timer _refreshTimer = new() { Interval = 8000 };
+    private readonly List<Action> _restyle = new();
 
     public MainForm()
     {
-        Text = "PolymarketBot — native dashboard";
-        MinimumSize = new Size(1000, 660);
-        Size = new Size(1120, 740);
+        var repoRoot = DataStore.FindBotRoot(AppContext.BaseDirectory);
+        _settings = DashboardSettings.Load(repoRoot);
+        _store = new DataStore();
+        _config = _store.ReadConfig();
+        _bot = new BotProcessService(_store);
+        _notifications = new NotificationCenter(_settings);
+
+        Text = "Polymarket Bot Dashboard";
+        Icon = null;
+        MinimumSize = new Size(1280, 720);
+        Size = new Size(1680, 980);
         StartPosition = FormStartPosition.CenterScreen;
-
-        var top = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 96, Padding = new Padding(8), WrapContents = false };
-        top.Controls.Add(new Label { Text = "Process:", AutoSize = true });
-        top.Controls.Add(_lblProcess);
-        top.Controls.Add(new Label { Text = "    Watchdog:", AutoSize = true });
-        top.Controls.Add(_lblWatchdog);
-        top.Controls.Add(new Label { Text = "    ", AutoSize = true });
-        top.Controls.Add(MakeButton("▶ Start bot", StartBot));
-        top.Controls.Add(MakeButton("■ Stop bot", StopBot));
-        top.Controls.Add(MakeButton("■ Stop watchdog too", () => RunHidden("schtasks", "/End /TN PMBWatchdog")));
-
-        var bottom = new TableLayoutPanel { Dock = DockStyle.Bottom, Height = 230, ColumnCount = 5, AutoSize = true };
-        var lblHint = new Label
+        BackColor = Theme.Bg;
+        Font = Theme.Ui;
+        KeyPreview = true;
+        KeyDown += (_, e) =>
         {
-            Text = "Trading settings (Save rewrites config; Start/Stop applies)",
-            AutoSize = true,
+            if (e.KeyCode == Keys.R && !e.Control && !e.Shift && ActiveControl is not TextBox && ActiveControl is not ComboBox)
+                RefreshAll();
         };
-        bottom.Controls.Add(lblHint, 0, 0);
-        bottom.SetColumnSpan(lblHint, 5);
-        AddNum(bottom, "min_edge", "Min Edge", 1);
-        AddNum(bottom, "max_estimate_std", "Max Std", 2);
-        AddNum(bottom, "markets_per_cycle", "Markets/Cycle", 3);
-        AddNum(bottom, "scan_interval_minutes", "Scan Interval (min)", 4);
-        AddChk(bottom, "jev_enabled", "Jev", 1);
-        AddChk(bottom, "custom_enabled", "Custom (TokenHarbor)", 2);
-        AddChk(bottom, "live_trading", "Live Trading", 3);
-        var btnSave = MakeButton("💾 Save settings", SaveSettings);
-        bottom.Controls.Add(btnSave, 4, 4);
 
-        var split = new SplitContainer { Dock = DockStyle.Fill, Orientation = Orientation.Horizontal, SplitterDistance = 380 };
-        split.Panel1.Controls.Add(_lstStatus);
-        split.Panel2.Controls.Add(_txtLog);
-        Controls.Add(split);
-        Controls.Add(bottom);
-        Controls.Add(top);
+        _historyMode = _settings.GetStr("history-mode", "equity");
+        I18n.Lang = _settings.GetStr("lang", "ru");
+        Theme.Apply(_settings.GetStr("theme", "dark") == "light");
 
-        Load += (_, _) => { LoadSettings(); RefreshStatus(); };
-        _timer.Tick += (_, _) => { RefreshStatus(); TailLog(); };
-        _timer.Start();
-        TailLog(initial: true);
-    }
+        BuildHeader();
+        BuildStats();
+        BuildMainSplit();
 
-    private void AddNum(TableLayoutPanel p, string key, string label, int row)
-    {
-        p.Controls.Add(new Label { Text = label, AutoSize = true, Anchor = AnchorStyles.Left }, 0, row);
-        var tb = new TextBox { Width = 90, Anchor = AnchorStyles.Left };
-        _num[key] = tb;
-        p.Controls.Add(tb, 1, row);
-    }
+        _langBtn = Widgets.MakeButton(I18n.Lang == "ru" ? "EN" : "RU", ToggleLanguage, "ghost");
+        _themeBtn = Widgets.MakeButton(Theme.IsLight ? "🌙" : "☀", ToggleTheme, "ghost");
+        _configBtn = Widgets.MakeButton(I18n.T("configBtn"), OpenConfig, "secondary");
+        _startStopBtn = Widgets.MakeButton(_botRunning ? I18n.T("stopBtn") : I18n.T("startBtn"), StartStopClicked,
+            _botRunning ? "danger" : "success");
+        // re-add header controls now that buttons exist
+        _headerRight.Controls.Clear();
+        _headerRight.Controls.AddRange([_lastUpdated, _langBtn, _themeBtn, _notifications.Bell, _configBtn, _startStopBtn]);
+        foreach (Control c in _headerRight.Controls) StyleHeaderControl(c);
+        PositionHeaderRight();
 
-    private void AddChk(TableLayoutPanel p, string key, string label, int col)
-    {
-        var cb = new CheckBox { Text = label, AutoSize = true, Anchor = AnchorStyles.Left };
-        _chk[key] = cb;
-        p.Controls.Add(cb, col, 4);
-    }
-
-    private static Button MakeButton(string text, Action onClick)
-    {
-        var b = new Button { Text = text, AutoSize = true };
-        b.Click += (_, _) => onClick();
-        return b;
-    }
-
-    // ── Settings ───────────────────────────────────────────────────────
-
-    private void LoadSettings()
-    {
-        try
+        Load += async (_, _) =>
         {
-            var node = JsonNode.Parse(File.ReadAllText(ConfigPath))!.AsObject();
-            foreach (var (key, tb) in _num)
-                if (node[key] is { } v) tb.Text = v.ToString();
-            foreach (var (key, cb) in _chk)
-                if (node[key] is { } v) cb.Checked = v.GetValue<bool>();
+            _store.SetDataDir(Path.Combine(_settings.RepoRoot, "data"));
+            _dataDirLabel.Text = _store.DataDir;
+            WireEvents();
+            await RefreshAll();
+            _refreshTimer.Start();
+        };
+    }
+
+    // ── header ─────────────────────────────────────────────────────────
+    private readonly Panel _headerRight = new() { Dock = DockStyle.Right, BackColor = Color.Transparent, Height = Theme.HeaderH };
+
+    private void BuildHeader()
+    {
+        var header = new Panel { Dock = DockStyle.Top, Height = Theme.HeaderH, BackColor = Theme.Bg1, Padding = new Padding(Theme.PadM, Theme.PadS, Theme.PadM, Theme.PadS) };
+
+        _statusBadge.Set(I18n.T("statusStopped"), Theme.Text2, Theme.Bg3);
+        _haltedBadge.Set(I18n.T("statusHalted"), Theme.Amber, Theme.Amber2);
+        _haltedBadge.Visible = false;
+
+        var leftFlow = new FlowLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            FlowDirection = FlowDirection.LeftToRight,
+            WrapContents = false,
+            AutoScroll = false,
+            BackColor = Color.Transparent,
+        };
+        foreach (var c in new Control[]
+                 {
+                     MakePadded(_statusBadge), MakePadded(_haltedBadge), MakePadded(_dataDirLabel),
+                     MakePadded(Widgets.MakeButton("📁", () => BrowseDataDir(), "ghost")),
+                 })
+            leftFlow.Controls.Add(c);
+
+        header.Controls.Add(leftFlow);
+        header.Controls.Add(_headerRight);
+        Controls.Add(header);
+        _restyle.Add(() => header.BackColor = Theme.Bg1);
+    }
+
+    private static Control MakePadded(Control c)
+    {
+        c.Margin = new Padding(0, 0, Theme.BtnGap, 0);
+        return c;
+    }
+
+    private void StyleHeaderControl(Control c)
+    {
+        c.Margin = new Padding(Theme.BtnGap, (Theme.HeaderH - Math.Max(c.Height, 26)) / 2 - 2, 0, 0);
+    }
+
+    private void PositionHeaderRight()
+    {
+        // fixed row layout: place controls left-to-right with equal gaps — no overlap possible
+        var x = 0;
+        foreach (Control c in _headerRight.Controls)
+        {
+            c.Location = new Point(x, Theme.PadS);
+            x += c.Width + Theme.BtnGap;
         }
-        catch (Exception ex) { MessageBox.Show($"Config load failed: {ex.Message}"); }
+        _headerRight.Width = x + Theme.PadM;
     }
 
-    private void SaveSettings()
+    private void BuildStats()
     {
-        try
+        var stats = new TableLayoutPanel
         {
-            var node = JsonNode.Parse(File.ReadAllText(ConfigPath))!.AsObject();
-            foreach (var (key, tb) in _num)
-                if (double.TryParse(tb.Text, out var d)) node[key] = d;
-            foreach (var (key, cb) in _chk)
-                node[key] = cb.Checked;
-            File.WriteAllText(ConfigPath,
-                node.ToJsonString(new System.Text.Json.JsonSerializerOptions { WriteIndented = true }),
-                new UTF8Encoding(false));  // no BOM
-            MessageBox.Show("Saved. Restart the bot (Stop → Start) to apply.", "Settings");
+            Dock = DockStyle.Top,
+            Height = Theme.StatsH,
+            ColumnCount = 6,
+            RowCount = 1,
+            BackColor = Theme.Bg,
+            Padding = new Padding(Theme.PadM, Theme.PadS, Theme.PadM, 0),
+            Margin = new Padding(0),
+        };
+        for (var i = 0; i < 6; i++)
+        {
+            stats.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f / 6));
+            _cards[i] = new Widgets.StatCard { Dock = DockStyle.Fill, Margin = new Padding(0, 0, Theme.CardGap, Theme.CardGap) };
+            stats.Controls.Add(_cards[i], i, 0);
         }
-        catch (Exception ex) { MessageBox.Show($"Save failed: {ex.Message}"); }
+        stats.RowStyles.Clear();
+        stats.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        Controls.Add(stats);
+        _restyle.Add(() => stats.BackColor = Theme.Bg);
     }
 
-    // ── Process control ────────────────────────────────────────────────
-
-    private static void RunHidden(string exe, string args) =>
-        Process.Start(new ProcessStartInfo(exe, args) { UseShellExecute = false, CreateNoWindow = true });
-
-    private void StartBot()
+    // ── main split: left / right columns ───────────────────────────────
+    private void BuildMainSplit()
     {
-        try
+        var main = new SplitContainer
         {
-            var node = JsonNode.Parse(File.ReadAllText(ConfigPath))!.AsObject();
-            var proxy = $"{node["proxy_type"]}://{node["proxy_username"]}:{node["proxy_password"]}@{node["proxy_host"]}:{node["proxy_port"]}";
-            Process.Start(new ProcessStartInfo("cmd.exe",
-                $"/c cd /d \"{Repo}\" && set \"HTTPS_PROXY={proxy}\" && set \"HTTP_PROXY={proxy}\" && " +
-                $"dotnet dotnet\\PolymarketBot\\bin\\Release\\net8.0\\PolymarketBot.dll --console >> \"{LogPath}\" 2>&1")
+            Dock = DockStyle.Fill,
+            Orientation = Orientation.Vertical,
+            SplitterWidth = Theme.Splitter,
+            FixedPanel = FixedPanel.None,
+            BackColor = Theme.Bg,
+        };
+
+        BuildLeftColumn(main.Panel1);
+        BuildRightColumn(main.Panel2);
+
+        Controls.Add(main);
+        main.SplitterMoved += (_, _) =>
+            _settings.Set("panel-left-w", JsonSerializer.SerializeToNode((int)main.SplitterDistance));
+
+        // restore saved width (Electron key: panel-left-w)
+        var savedW = _settings.GetInt("panel-left-w", 0);
+        Load += (_, _) =>
+        {
+            if (savedW > 600) main.SplitterDistance = DashboardModel.ClampPaneSize(savedW, 600, main.Width - 326);
+        };
+    }
+
+    private void BuildLeftColumn(SplitContainer parentPanel)
+    {
+        var left = new SplitContainer
+        {
+            Dock = DockStyle.Fill,
+            Orientation = Orientation.Horizontal,
+            SplitterWidth = Theme.Splitter,
+            FixedPanel = FixedPanel.Panel1,
+            BackColor = Theme.Bg,
+        };
+
+        // positions card
+        left.Panel1.Controls.Add(BuildPositionsCard());
+
+        // bottom stack: charts row / history / trades
+        var bottom = new SplitContainer
+        {
+            Dock = DockStyle.Fill,
+            Orientation = Orientation.Horizontal,
+            SplitterWidth = Theme.Splitter,
+            FixedPanel = FixedPanel.None,
+            BackColor = Theme.Bg,
+        };
+
+        var chartsRow = new SplitContainer
+        {
+            Dock = DockStyle.Fill,
+            Orientation = Orientation.Vertical,
+            SplitterWidth = Theme.Splitter,
+            BackColor = Theme.Bg,
+        };
+        var pnlCard = new Widgets.Card(I18n.T("cumulativePnl")) { Dock = DockStyle.Fill };
+        pnlCard.Body.Controls.Add(_pnlChart);
+        _pnlSummary.Dock = DockStyle.Bottom;
+        _pnlSummary.Height = 18;
+        pnlCard.Body.Controls.Add(_pnlSummary);
+        chartsRow.Panel1.Controls.Add(pnlCard);
+        var catCard = new Widgets.Card(I18n.T("exposureByCategory")) { Dock = DockStyle.Fill };
+        catCard.Body.Controls.Add(_catChart);
+        _catSummary.Dock = DockStyle.Bottom;
+        _catSummary.Height = 18;
+        catCard.Body.Controls.Add(_catSummary);
+        chartsRow.Panel2.Controls.Add(catCard);
+        bottom.Panel1.Controls.Add(chartsRow);
+
+        var histTrades = new SplitContainer
+        {
+            Dock = DockStyle.Fill,
+            Orientation = Orientation.Horizontal,
+            SplitterWidth = Theme.Splitter,
+            BackColor = Theme.Bg,
+        };
+        var historyCard = new Widgets.Card(I18n.T("portfolioHistory")) { Dock = DockStyle.Fill };
+        BuildHistoryTabs(historyCard);
+        _historyChart.Dock = DockStyle.Fill;
+        _historySummary.Dock = DockStyle.Bottom;
+        _historySummary.Height = 18;
+        historyCard.Body.Controls.Add(_historyChart);
+        historyCard.Body.Controls.Add(_historySummary);
+        histTrades.Panel1.Controls.Add(historyCard);
+
+        var tradesCard = new Widgets.Card(I18n.T("tradeHistory")) { Dock = DockStyle.Fill };
+        _tradesCount.Text = "0";
+        tradesCard.Header.Controls.Add(_tradesCount);
+        PositionHeaderRow(tradesCard, _tradesCount, new Panel { Width = 0, Height = 0, BackColor = Color.Transparent });
+        BuildTradesGrid(tradesCard);
+        histTrades.Panel2.Controls.Add(tradesCard);
+        bottom.Panel2.Controls.Add(histTrades);
+
+        left.Panel2.Controls.Add(bottom);
+
+        parentPanel.Controls.Add(left);
+
+        // persistence keys mirror the Electron resizers
+        left.SplitterMoved += (_, _) => _settings.Set("panel-positions-h", JsonSerializer.SerializeToNode((int)left.SplitterDistance));
+        bottom.SplitterMoved += (_, _) => _settings.Set("panel-charts-h", JsonSerializer.SerializeToNode((int)bottom.SplitterDistance));
+        histTrades.SplitterMoved += (_, _) => _settings.Set("panel-history-h", JsonSerializer.SerializeToNode((int)histTrades.SplitterDistance));
+        chartsRow.SplitterMoved += (_, _) => _settings.Set("panel-chart-left-w", JsonSerializer.SerializeToNode((int)chartsRow.SplitterDistance));
+        Load += (_, _) =>
+        {
+            var posH = _settings.GetInt("panel-positions-h", 0);
+            if (posH >= 100) left.SplitterDistance = Math.Min(posH, left.Height - 120);
+            var chartsH = _settings.GetInt("panel-charts-h", 0);
+            if (chartsH >= 120) bottom.SplitterDistance = Math.Min(chartsH, bottom.Height - 120);
+            var histH = _settings.GetInt("panel-history-h", 0);
+            if (histH >= 110) histTrades.SplitterDistance = Math.Max(80, Math.Min(histH, histTrades.Height - 110));
+            var chartW = _settings.GetInt("panel-chart-left-w", 0);
+            if (chartW >= 220) chartsRow.SplitterDistance = Math.Min(chartW, chartsRow.Width - 226);
+        };
+    }
+
+    private void BuildHistoryTabs(Widgets.Card card)
+    {
+        var modes = new[] { ("equity", "historyEquity"), ("drawdown", "historyDrawdown"), ("api", "historyApi") };
+        var tabs = new FlowLayoutPanel
+        {
+            AutoSize = true,
+            AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            Anchor = AnchorStyles.Right,
+            FlowDirection = FlowDirection.LeftToRight,
+            WrapContents = false,
+            BackColor = Color.Transparent,
+            Margin = new Padding(0),
+        };
+        for (var i = 0; i < modes.Length; i++)
+        {
+            var mode = modes[i].Item1;
+            var tab = Widgets.MakeButton(I18n.T(modes[i].Item2), () =>
             {
-                CreateNoWindow = true,
-                UseShellExecute = false,
-                WorkingDirectory = Repo,
+                _historyMode = mode;
+                _settings.Set("history-mode", JsonSerializer.SerializeToNode(mode));
+                _settings.Save();
+                SyncHistoryTabs();
+                RenderHistoryChart();
+            }, mode == _historyMode ? "accent" : "ghost");
+            tab.AutoSize = false;
+            tab.Size = new Size(86, 24);
+            _historyTabs[i] = tab;
+            tabs.Controls.Add(tab);
+        }
+        card.Header.Controls.Add(tabs);
+        card.Header.Resize += (_, _) => tabs.Location = new Point(card.Header.Width - tabs.Width - Theme.PadM, Theme.PadXs + 2);
+        SyncHistoryTabs();
+    }
+
+    private void SyncHistoryTabs()
+    {
+        var modes = new[] { "equity", "drawdown", "api" };
+        for (var i = 0; i < _historyTabs.Length; i++)
+        {
+            var active = modes[i] == _historyMode;
+            _historyTabs[i].Accent = active;
+            _historyTabs[i].Ghost = !active;
+            _historyTabs[i].ForeColor = active ? Theme.Blue : Theme.Text2;
+            _historyTabs[i].Invalidate();
+        }
+    }
+
+    private void BuildTradesGrid(Widgets.Card card)
+    {
+        _tradesGrid.Dock = DockStyle.Fill;
+        var cols = new[]
+        {
+            (I18n.T("colTime"), typeof(string)), (I18n.T("colAction"), typeof(string)),
+            (I18n.T("colSide"), typeof(string)), (I18n.T("colMarket"), typeof(string)),
+            (I18n.T("colPrice"), typeof(double)), (I18n.T("colSize"), typeof(double)),
+            (I18n.T("colShares"), typeof(double)), (I18n.T("colEdge"), typeof(double)),
+            (I18n.T("colKelly"), typeof(double)), (I18n.T("colExit"), typeof(string)),
+            (I18n.T("colPaper"), typeof(string)),
+        };
+        foreach (var (name, type) in cols)
+        {
+            var col = _tradesGrid.Columns.Add(name, name);
+            _tradesGrid.Columns[col].ValueType = type;
+            _tradesGrid.Columns[col].SortMode = DataGridViewColumnSortMode.Automatic;
+        }
+        StyleGrid(_tradesGrid);
+        card.Body.Controls.Add(_tradesGrid);
+    }
+
+    private void BuildRightColumn(SplitContainer parentPanel)
+    {
+        var right = new SplitContainer
+        {
+            Dock = DockStyle.Fill,
+            Orientation = Orientation.Horizontal,
+            SplitterWidth = Theme.Splitter,
+            FixedPanel = FixedPanel.Panel2,
+            BackColor = Theme.Bg,
+        };
+
+        // upper 2×2 grid: attention / providers / risk / exits
+        var upper = new TableLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            ColumnCount = 2,
+            RowCount = 2,
+            BackColor = Theme.Bg,
+            Padding = new Padding(0),
+            Margin = new Padding(0),
+        };
+        upper.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
+        upper.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
+        upper.RowStyles.Add(new RowStyle(SizeType.Percent, 46));
+        upper.RowStyles.Add(new RowStyle(SizeType.Percent, 54));
+
+        var attentionCard = new Widgets.Card(I18n.T("attentionTitle")) { Dock = DockStyle.Fill, Margin = new Padding(0, 0, Theme.CardGap, Theme.CardGap) };
+        _attentionCount.Text = "0";
+        attentionCard.Header.Controls.Add(_attentionCount);
+        attentionCard.Header.Resize += (_, _) => _attentionCount.Location = new Point(attentionCard.Header.Width - _attentionCount.Width - Theme.PadM, Theme.PadXs + 3);
+        attentionCard.Body.Controls.Add(_attentionList);
+        upper.Controls.Add(attentionCard, 0, 0);
+
+        var providersCard = new Widgets.Card(I18n.T("providerHealth")) { Dock = DockStyle.Fill, Margin = new Padding(Theme.CardGap, 0, 0, Theme.CardGap) };
+        providersCard.Body.Controls.Add(_providerList);
+        upper.Controls.Add(providersCard, 1, 0);
+
+        var riskCard = new Widgets.Card(I18n.T("riskLimits")) { Dock = DockStyle.Fill, Margin = new Padding(0, 0, Theme.CardGap, 0) };
+        var riskGrid = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, BackColor = Color.Transparent, AutoScroll = true };
+        for (var i = 0; i < 8; i++)
+        {
+            var meter = new Widgets.RiskMeter { Dock = DockStyle.Top, Height = 34, Margin = new Padding(Theme.PadS, 2, Theme.PadS, 2) };
+            _riskMeters.Add(meter);
+            riskGrid.Controls.Add(meter);
+        }
+        riskCard.Body.Controls.Add(riskGrid);
+        upper.Controls.Add(riskCard, 0, 1);
+
+        var exitCard = new Widgets.Card(I18n.T("exitBreakdown")) { Dock = DockStyle.Fill, Margin = new Padding(Theme.CardGap, 0, 0, 0) };
+        exitCard.Body.Controls.Add(_exitList);
+        upper.Controls.Add(exitCard, 1, 1);
+
+        right.Panel1.Controls.Add(upper);
+
+        // log card
+        var logCard = new Widgets.Card(I18n.T("liveLog")) { Dock = DockStyle.Fill };
+        var logControls = new FlowLayoutPanel
+        {
+            AutoSize = true,
+            AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            FlowDirection = FlowDirection.LeftToRight,
+            WrapContents = false,
+            Anchor = AnchorStyles.Right,
+            BackColor = Color.Transparent,
+            Margin = new Padding(0),
+        };
+        _autoscroll.Margin = new Padding(0, 6, Theme.BtnGap, 0);
+        logControls.Controls.Add(_autoscroll);
+        logControls.Controls.Add(Widgets.MakeButton(I18n.T("folderBtn"), () => BotProcessService.OpenInExplorer(_store.DataDir), "ghost"));
+        logControls.Controls.Add(Widgets.MakeButton(I18n.T("exportBtn"), ExportLog, "ghost"));
+        logControls.Controls.Add(Widgets.MakeButton(I18n.T("copyBtn"), CopyLog, "ghost"));
+        logControls.Controls.Add(Widgets.MakeButton(I18n.T("clearBtn"), ClearLog, "ghost"));
+        logCard.Header.Controls.Add(logControls);
+        logCard.Header.Resize += (_, _) => logControls.Location = new Point(logCard.Header.Width - logControls.Width - Theme.PadM, Theme.PadXs);
+        logCard.Body.Controls.Add(_logBox);
+        right.Panel2.Controls.Add(logCard);
+
+        parentPanel.Controls.Add(right);
+
+        right.SplitterMoved += (_, _) => _settings.Set("panel-upper-h", JsonSerializer.SerializeToNode((int)right.SplitterDistance));
+        Load += (_, _) =>
+        {
+            var savedH = _settings.GetInt("panel-upper-h", 0);
+            if (savedH >= 180) right.SplitterDistance = Math.Max(180, Math.Min(savedH, right.Height - 186));
+        };
+    }
+
+    private Control BuildPositionsCard()
+    {
+        var card = new Widgets.Card(I18n.T("openPositions")) { Dock = DockStyle.Fill };
+        _positionsCount.Text = "0";
+        card.Header.Controls.Add(_positionsCount);
+        card.Header.Controls.Add(_catFilters);
+        PositionHeaderRow(card.Header, _positionsCount, _catFilters, 90);
+
+        var cols = new[]
+        {
+            (I18n.T("colMarket"), typeof(string), 260), (I18n.T("colSide"), typeof(string), 56),
+            (I18n.T("colEntry"), typeof(double), 70), (I18n.T("colCurrent"), typeof(double), 74),
+            (I18n.T("colFair"), typeof(double), 74), (I18n.T("colShares"), typeof(double), 66),
+            (I18n.T("colCost"), typeof(double), 70), (I18n.T("colValue"), typeof(double), 70),
+            (I18n.T("colPnlUsd"), typeof(double), 74), (I18n.T("colPnlPct"), typeof(double), 70),
+            (I18n.T("colEdge"), typeof(double), 70), (I18n.T("colCategory"), typeof(string), 90),
+            (I18n.T("colAge"), typeof(string), 60),
+        };
+        foreach (var (name, type, width) in cols)
+        {
+            var idx = _positionsGrid.Columns.Add(name, name);
+            var col = _positionsGrid.Columns[idx];
+            col.ValueType = type;
+            col.SortMode = DataGridViewColumnSortMode.Automatic;
+            col.Width = width;
+            col.DefaultCellStyle.Alignment = type == typeof(string)
+                ? DataGridViewContentAlignment.MiddleLeft
+                : DataGridViewContentAlignment.MiddleRight;
+        }
+        _positionsGrid.CellClick += PositionsGrid_CellClick;
+        StyleGrid(_positionsGrid);
+
+        card.Body.Controls.Add(_positionsGrid);
+        return card;
+    }
+
+    /// <summary>Places header widgets after the title: count badge, then trailing
+    /// widget (filters / tabs / controls) right-aligned — no overlap by design.</summary>
+    private static void PositionHeaderRow(Widgets.Card card, Control count, Control trailing)
+    {
+        void Layout()
+        {
+            count.Location = new Point(card._titleLabel.Right + Theme.PadS, Theme.PadXs + 3);
+            trailing.Location = new Point(card.Header.Width - trailing.Width - Theme.PadM, Theme.PadXs + 1);
+        }
+        card.Header.Resize += (_, _) => Layout();
+        count.TextChanged += (_, _) => Layout();
+        Layout();
+    }
+
+    private static DataGridView MakeGrid() => new()
+    {
+        Dock = DockStyle.Fill,
+        AllowUserToAddRows = false,
+        AllowUserToDeleteRows = false,
+        AllowUserToResizeRows = false,
+        ReadOnly = true,
+        RowHeadersVisible = false,
+        SelectionMode = DataGridViewSelectionMode.CellSelect,
+        MultiSelect = false,
+        BackgroundColor = Theme.Bg2,
+        BorderStyle = BorderStyle.None,
+        EnableHeadersVisualStyles = false,
+        AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.None,
+        ColumnHeadersHeightSizeMode = DataGridViewColumnHeadersHeightSizeMode.AutoSize,
+    };
+
+    private static void StyleGrid(DataGridView grid)
+    {
+        grid.ColumnHeadersDefaultCellStyle.BackColor = Theme.Bg3;
+        grid.ColumnHeadersDefaultCellStyle.ForeColor = Theme.Text2;
+        grid.ColumnHeadersDefaultCellStyle.Font = Theme.UiSmall;
+        grid.DefaultCellStyle.BackColor = Theme.Bg2;
+        grid.DefaultCellStyle.ForeColor = Theme.Text;
+        grid.DefaultCellStyle.Font = Theme.MonoSmall;
+        grid.DefaultCellStyle.SelectionBackColor = Theme.Blue2;
+        grid.DefaultCellStyle.SelectionForeColor = Theme.Text;
+        grid.GridColor = Theme.Border;
+        grid.RowHeadersDefaultCellStyle.BackColor = Theme.Bg2;
+    }
+
+    private static Label MakeSummary() => new()
+    {
+        Font = Theme.UiSmall,
+        ForeColor = Theme.Text3,
+        AutoSize = false,
+        Height = 18,
+        TextAlign = ContentAlignment.MiddleLeft,
+        Padding = new Padding(Theme.PadM, 0, 0, 0),
+    };
+
+    private static Label MakeCountBadge() => new()
+    {
+        Font = Theme.UiSmall,
+        ForeColor = Theme.Text,
+        BackColor = Theme.Blue2,
+        AutoSize = true,
+        Padding = new Padding(6, 2, 6, 2),
+        TextAlign = ContentAlignment.MiddleCenter,
+    };
+
+    private static FlowLayoutPanel MakeList() => new()
+    {
+        Dock = DockStyle.Fill,
+        FlowDirection = FlowDirection.TopDown,
+        WrapContents = false,
+        AutoScroll = true,
+        BackColor = Color.Transparent,
+    };
+
+    private string GetCatColor(string cat)
+    {
+        if (!_catColorCache.TryGetValue(cat, out var color))
+        {
+            color = Theme.CatPalette[_catColorIdx++ % Theme.CatPalette.Length];
+            _catColorCache[cat] = color;
+        }
+        return color;
+    }
+
+    // ── data wiring ────────────────────────────────────────────────────
+    private void WireEvents()
+    {
+        _refreshTimer.Tick += async (_, _) => await RefreshAll();
+        _store.FileChanged += _ => SafeRefresh();
+        _store.BotOutput += entry => BeginInvoke(() => AppendLogEntry(entry));
+        _bot.BotOutput += entry => BeginInvoke(() => AppendLogEntry(entry));
+        _bot.BotStopped += code => BeginInvoke(() =>
+        {
+            _botRunning = false;
+            UpdateBotStatusBadge();
+            var message = I18n.Tf("botStopped", code);
+            AppendLogEntry(new DashboardModel.LogEntry(DateTimeOffset.UtcNow.ToString("o"), "WARNING", message,
+                DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()));
+            _notifications.Add(new DashboardModel.Notification("lifecycle",
+                code is 0 or -1 ? "info" : "warning", DateTimeOffset.UtcNow.ToString("o"), message, "", false));
+        });
+    }
+
+    private void SafeRefresh() => BeginInvoke(async () => await RefreshAll());
+
+    public async Task RefreshAll()
+    {
+        try
+        {
+            _config = _store.ReadConfig();
+            _portfolio = _store.ReadPortfolio();
+            if (_portfolio.HasValue) _store.RecordHistory(_portfolio);
+            _trades = _store.ReadTrades();
+            _estimates = _store.ReadEstimates();
+            _pendingOrders = _store.ReadPendingOrders();
+            _equityHistory = _store.ReadEquityHistory();
+
+            RenderStats();
+            RenderCategoryFilters();
+            RenderPositions();
+            RenderRiskMeters();
+            RenderExitBreakdown();
+            RenderAttention();
+            RenderProviderHealth();
+            RenderCharts();
+            RenderTrades();
+            _lastUpdated.Text = I18n.Tf("updatedAt", DateTime.Now.ToLongTimeString());
+        }
+        catch { /* mid-write retries on the next tick */ }
+        await Task.CompletedTask;
+    }
+
+    // ── stats ──────────────────────────────────────────────────────────
+    private void RenderStats()
+    {
+        if (!_portfolio.HasValue) return;
+        var p = _portfolio.Value;
+        var bankroll = DashboardModel.Num(p, "bankroll");
+        var initial = DashboardModel.Num(p, "initial_bankroll");
+        double totalExposure = 0, unrealPnl = 0;
+        var posCount = 0;
+        if (DashboardModel.TryGet(p, "positions", out var positions) && positions.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var pos in positions.EnumerateArray())
+            {
+                posCount++;
+                totalExposure += DashboardModel.Num(pos, "shares") * DashboardModel.Num(pos, "current_price");
+                unrealPnl += DashboardModel.Num(pos, "unrealized_pnl");
+            }
+        }
+        var portVal = bankroll + totalExposure;
+        var realized = DashboardModel.Num(p, "total_realized_pnl");
+        var hwm = DashboardModel.Num(p, "high_water_mark");
+        var totalTrades = (int)DashboardModel.Num(p, "total_trades");
+        var isHalted = DashboardModel.TryGet(p, "is_halted", out var h) && h.ValueKind == JsonValueKind.True;
+        var (won, closed) = DashboardModel.ComputeWinRate(_trades);
+        var winRate = closed > 0 ? (double)won / closed : 0;
+
+        var ddPct = hwm > 0 ? (hwm - portVal) / hwm * 100 : 0;
+
+        _cards[0].Set(I18n.T("freeCash"), I18n.FmtUsd(bankroll),
+            bankroll < 1 ? Theme.Red : bankroll < 5 ? Theme.Amber : Theme.Text,
+            I18n.Tf("subInitial", I18n.FmtUsd(initial)),
+            initial > 0 ? bankroll / initial : 0, Theme.Green);
+        _cards[1].Set(I18n.T("portfolioValue"), I18n.FmtUsd(portVal), Theme.Text,
+            I18n.Tf("subDeployed", I18n.FmtUsd(totalExposure)),
+            portVal > 0 ? totalExposure / portVal : 0, Theme.Blue);
+        _cards[2].Set(I18n.T("realizedPnl"), I18n.FmtSignedUsd(realized),
+            realized > 0 ? Theme.Green : realized < 0 ? Theme.Red : Theme.Text,
+            I18n.Tf("subTrades", totalTrades), 0, Theme.Green);
+        _cards[3].Set(I18n.T("unrealizedPnl"), I18n.FmtSignedUsd(unrealPnl),
+            unrealPnl > 0 ? Theme.Green : unrealPnl < 0 ? Theme.Red : Theme.Text,
+            I18n.Tf("subOpen", posCount), 0, Theme.Blue);
+        _cards[4].Set(I18n.T("drawdown"), $"{ddPct:0.0}%",
+            ddPct > 30 ? Theme.Red : ddPct > 15 ? Theme.Amber : Theme.Text,
+            I18n.Tf("subHwm", I18n.FmtUsd(hwm)),
+            Math.Clamp(ddPct / 50, 0, 1),
+            ddPct < 15 ? Theme.Green : ddPct < 30 ? Theme.Amber : Theme.Red);
+        _cards[5].Set(I18n.T("winRate"), closed > 0 ? $"{winRate * 100:0.0}%" : "—",
+            winRate >= 0.5 ? Theme.Green : winRate >= 0.35 ? Theme.Amber : closed > 0 ? Theme.Red : Theme.Text,
+            I18n.Tf("subClosed", won, closed), winRate, Theme.Green);
+
+        _haltedBadge.Visible = isHalted;
+    }
+
+    // ── positions ──────────────────────────────────────────────────────
+    private void RenderCategoryFilters()
+    {
+        _catFilters.Controls.Clear();
+        if (!_portfolio.HasValue ||
+            !(DashboardModel.TryGet(_portfolio.Value, "positions", out var positions) && positions.ValueKind == JsonValueKind.Array))
+            return;
+        var cats = positions.EnumerateArray()
+            .Select(p => DashboardModel.Str(p, "category") is { Length: > 0 } c ? c : "other")
+            .Distinct().ToList();
+        foreach (var cat in cats)
+        {
+            var color = GetCatColor(cat);
+            var off = _hiddenCategories.Contains(cat);
+            var pill = Widgets.MakeButton(cat, () =>
+            {
+                if (_hiddenCategories.Contains(cat)) _hiddenCategories.Remove(cat);
+                else _hiddenCategories.Add(cat);
+                RenderCategoryFilters();
+                RenderPositions();
+            }, "ghost");
+            pill.AutoSize = false;
+            pill.Size = new Size(TextRenderer.MeasureText(cat, Theme.UiSmall).Width + 26, 24);
+            pill.ForeColor = off ? Theme.Text3 : Theme.Text;
+            pill.Margin = new Padding(0, 0, Theme.BtnGap, 0);
+            pill.Paint += (_, e) =>
+            {
+                using var b = new SolidBrush(Theme.FromHex(color));
+                e.Graphics.FillEllipse(b, 6, pill.Height / 2 - 3, 6, 6);
+            };
+            _catFilters.Controls.Add(pill);
+        }
+        _catFilters.Width = _catFilters.Controls.OfType<Control>().Sum(c => c.Width + c.Margin.Horizontal);
+    }
+
+    private void RenderPositions()
+    {
+        _positionsGrid.Rows.Clear();
+        var countLabel = _positionsCount;
+        if (!_portfolio.HasValue ||
+            !(DashboardModel.TryGet(_portfolio.Value, "positions", out var positions) && positions.ValueKind == JsonValueKind.Array) ||
+            positions.GetArrayLength() == 0)
+        {
+            if (countLabel != null) countLabel.Text = "0";
+            _positionsGrid.Rows.Add(I18n.T("emptyPositions"));
+            return;
+        }
+
+        var list = positions.EnumerateArray()
+            .Where(p => !_hiddenCategories.Contains(DashboardModel.Str(p, "category") is { Length: > 0 } c ? c : "other"))
+            .ToList();
+        if (countLabel != null)
+            countLabel.Text = list.Count + (_hiddenCategories.Count > 0 ? $" ({positions.GetArrayLength()} total)" : "");
+
+        foreach (var p in list)
+        {
+            var side = DashboardModel.Str(p, "side");
+            var entry = DashboardModel.Num(p, "entry_price");
+            var current = DashboardModel.Num(p, "current_price");
+            var fair = DashboardModel.NumOrNull(p, "fair_estimate_at_entry");
+            var shares = DashboardModel.Num(p, "shares");
+            var cost = DashboardModel.Num(p, "size_usd");
+            var curVal = shares * current;
+            var pnl = DashboardModel.Num(p, "unrealized_pnl");
+            var pnlPct = entry > 0 ? (current - entry) / entry : 0;
+            double? edge = fair is > 0 ? (side == "YES" ? fair.Value - current : 1 - fair.Value - current) : null;
+            var cat = DashboardModel.Str(p, "category") is { Length: > 0 } c ? c : "other";
+            var age = DashboardModel.TryGet(p, "opened_at", out var oa) && oa.ValueKind == JsonValueKind.Number
+                ? I18n.FmtAge(oa.GetDouble()) : "—";
+
+            var row = _positionsGrid.Rows.Add(
+                Truncate(DashboardModel.Str(p, "question"), 40),
+                side,
+                entry.ToString("0.0000", CultureInfo.CurrentCulture),
+                current.ToString("0.0000", CultureInfo.CurrentCulture),
+                fair is > 0 ? fair.Value.ToString("0.000", CultureInfo.CurrentCulture) : "—",
+                shares.ToString("0.00", CultureInfo.CurrentCulture),
+                I18n.FmtUsd(cost), I18n.FmtUsd(curVal),
+                I18n.FmtSignedUsd(pnl), I18n.FmtPct2(pnlPct),
+                edge == null ? "—" : $"{edge.Value * 100:0.0}%",
+                cat, age);
+            var cells = _positionsGrid.Rows[row].Cells;
+            cells[1].Style.ForeColor = side == "YES" ? Theme.Green : Theme.Blue;
+            cells[8].Style.ForeColor = pnl > 0 ? Theme.Green : pnl < 0 ? Theme.Red : Theme.Text;
+            cells[9].Style.ForeColor = pnlPct > 0 ? Theme.Green : pnlPct < 0 ? Theme.Red : Theme.Text;
+            cells[10].Style.ForeColor = edge == null ? Theme.Text3 : edge >= 0 ? Theme.Green : Theme.Red;
+            if (edge == null) cells[10].Style.ForeColor = Theme.Text3;
+            cells[12].Style.ForeColor = Theme.Text3;
+        }
+    }
+
+    private void PositionsGrid_CellClick(object? sender, DataGridViewCellEventArgs e)
+    {
+        if (e.ColumnIndex != 0 || e.RowIndex < 0 || !_portfolio.HasValue) return;
+        if (DashboardModel.TryGet(_portfolio.Value, "positions", out var positions) && positions.ValueKind == JsonValueKind.Array)
+        {
+            var question = _positionsGrid.Rows[e.RowIndex].Cells[0].Value?.ToString() ?? "";
+            foreach (var pos in positions.EnumerateArray())
+                if (DashboardModel.Str(pos, "question").StartsWith(question[..Math.Min(question.Length, 40)]))
+                {
+                    using var dlg = new PositionDialog(pos);
+                    dlg.ShowDialog(this);
+                    return;
+                }
+        }
+    }
+
+    private static string Truncate(string s, int n) => s.Length > n ? s[..n] + "..." : s;
+
+    // ── risk meters ────────────────────────────────────────────────────
+    private void RenderRiskMeters()
+    {
+        if (!_portfolio.HasValue)
+        {
+            foreach (var m in _riskMeters) m.Set(I18n.T("emptyWaiting"), "", Theme.Text3, 0, false);
+            return;
+        }
+        var p = _portfolio.Value;
+        var bankroll = DashboardModel.Num(p, "bankroll");
+        double totalExposure = 0, deployed = 0;
+        double maxPos = 0;
+        var catExp = new Dictionary<string, double>();
+        var eventExp = new Dictionary<string, double>(StringComparer.CurrentCultureIgnoreCase);
+        var posCount = 0;
+        if (DashboardModel.TryGet(p, "positions", out var positions) && positions.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var pos in positions.EnumerateArray())
+            {
+                posCount++;
+                var size = DashboardModel.Num(pos, "size_usd");
+                deployed += size;
+                totalExposure += DashboardModel.Num(pos, "shares") * DashboardModel.Num(pos, "current_price");
+                maxPos = Math.Max(maxPos, size);
+                var cat = DashboardModel.Str(pos, "category") is { Length: > 0 } c ? c : "other";
+                catExp[cat] = catExp.GetValueOrDefault(cat) + size;
+                var ev = DashboardModel.Str(pos, "event_title").Trim();
+                if (ev.Length > 0) eventExp[ev] = eventExp.GetValueOrDefault(ev) + size;
+            }
+        }
+        var portVal = bankroll + totalExposure;
+        var maxCategory = catExp.Count > 0 ? catExp.Values.Max() : 0;
+        var maxEvent = eventExp.Count > 0 ? eventExp.Values.Max() : 0;
+        var hwm = DashboardModel.Num(p, "high_water_mark");
+        var drawdown = hwm > 0 ? Math.Max(0, (hwm - portVal) / hwm) : 0;
+        var dailyStart = DashboardModel.Num(p, "daily_start_value");
+        var dailyLoss = dailyStart > 0 ? Math.Max(0, (dailyStart - portVal) / dailyStart) : 0;
+
+        var liveSafe = Bool("live_trading") && !Bool("allow_unsafe_risk");
+        double GetLimit(string key, double def, double cap) =>
+            DashboardModel.TryGet(_config, key, out var el) && el.ValueKind == JsonValueKind.Number
+                ? liveSafe ? Math.Min(el.GetDouble(), cap) : el.GetDouble() : def;
+        var totalLimit = GetLimit("max_total_exposure_pct", 1, 0.90);
+        var positionLimit = GetLimit("max_position_pct", 0.15, 0.15);
+        var dailyLimit = GetLimit("daily_stop_loss_pct", 0.20, 0.25);
+        var drawdownLimit = GetLimit("max_drawdown_pct", 0.50, 0.60);
+        var categoryLimit = Num("max_category_exposure_pct", 0.80);
+        var eventLimit = Num("max_event_exposure_pct", 0.30);
+        var maxPositions = (int)Num("max_concurrent_positions", 8);
+
+        string Pct(double value, double limit, int digits = 1) =>
+            $"{value * 100:0.#}% / {limit * 100:0}%";
+
+        var meters = new (string Label, double Val, double? Limit, string Text)[]
+        {
+            (I18n.T("riskTotalExposure"), portVal > 0 ? deployed / portVal : 0, totalLimit, Pct(portVal > 0 ? deployed / portVal : 0, totalLimit, 0)),
+            (I18n.T("riskLargestPos"), portVal > 0 ? maxPos / portVal : 0, positionLimit, Pct(portVal > 0 ? maxPos / portVal : 0, positionLimit)),
+            (I18n.T("riskLargestCategory"), portVal > 0 ? maxCategory / portVal : 0, categoryLimit, Pct(portVal > 0 ? maxCategory / portVal : 0, categoryLimit)),
+            (I18n.T("riskLargestEvent"), portVal > 0 ? maxEvent / portVal : 0, eventLimit, Pct(portVal > 0 ? maxEvent / portVal : 0, eventLimit)),
+            (I18n.T("riskDailyLoss"), dailyLoss, dailyLimit, Pct(dailyLoss, dailyLimit)),
+            (I18n.T("riskMaxDD"), drawdown, drawdownLimit, Pct(drawdown, drawdownLimit)),
+            (I18n.T("riskFreeCash"), portVal > 0 ? bankroll / portVal : 0, null, $"{I18n.FmtUsd(bankroll)} / {I18n.FmtUsd(portVal)}"),
+            (I18n.T("riskPositions"), posCount / (double)maxPositions, null, $"{posCount} / {maxPositions}"),
+        };
+
+        for (var i = 0; i < meters.Length && i < _riskMeters.Count; i++)
+        {
+            var (label, val, limit, text) = meters[i];
+            var frac = limit.HasValue ? val / limit.Value : val;
+            var valColor = limit.HasValue
+                ? frac > 0.85 ? Theme.Red : frac > 0.6 ? Theme.Amber : Theme.Green
+                : Theme.Text;
+            _riskMeters[i].Set(label, text, valColor, Math.Clamp(frac, 0, 1), limit.HasValue);
+        }
+
+        bool Bool(string key) => DashboardModel.TryGet(_config, key, out var el) && el.ValueKind == JsonValueKind.True;
+        double Num(string key, double def) => DashboardModel.TryGet(_config, key, out var el) && el.ValueKind == JsonValueKind.Number
+            ? el.GetDouble() : def;
+    }
+
+    // ── exit breakdown ─────────────────────────────────────────────────
+    private void RenderExitBreakdown()
+    {
+        _exitList.Controls.Clear();
+        var sells = _trades
+            .Where(t => DashboardModel.Str(t, "action") == "SELL" && DashboardModel.Str(t, "exit_reason").Length > 0)
+            .ToList();
+        if (sells.Count == 0)
+        {
+            _exitList.Controls.Add(new Label
+            {
+                Text = I18n.T("emptyNoTrades"),
+                ForeColor = Theme.Text3,
+                AutoSize = true,
+                Margin = new Padding(Theme.PadM),
             });
-            RunHidden("schtasks", "/Run /TN PMBWatchdog");  // revive the watchdog if it was ended
+            return;
         }
-        catch (Exception ex) { MessageBox.Show($"Start failed: {ex.Message}"); }
+        var counts = sells.GroupBy(t => DashboardModel.Str(t, "exit_reason"))
+            .OrderByDescending(g => g.Count()).ToList();
+        foreach (var g in counts)
+        {
+            var reason = g.Key;
+            var count = g.Count();
+            var pct = count / (double)sells.Count;
+            var row = new ExitRow(reason, count, pct) { Margin = new Padding(Theme.PadS, 2, Theme.PadS, 2) };
+            _exitList.Controls.Add(row);
+        }
     }
 
-    private void StopBot()
+    private sealed class ExitRow : Panel
     {
-        RunHidden("schtasks", "/End /TN PMBWatchdog");  // keep the watchdog from reviving it
-        foreach (var p in Process.GetProcessesByName("dotnet")) p.Kill(true);
+        public ExitRow(string reason, int count, double pct)
+        {
+            Height = 30;
+            Dock = DockStyle.Top;
+            BackColor = Color.Transparent;
+            var label = new Label
+            {
+                Text = I18n.ExitLabel(reason),
+                Font = Theme.UiSmall,
+                ForeColor = Theme.Text2,
+                AutoSize = true,
+                Location = new Point(0, 0),
+            };
+            var countLabel = new Label
+            {
+                Text = count.ToString(),
+                Font = Theme.MonoSmall,
+                ForeColor = Theme.Text,
+                AutoSize = true,
+                Location = new Point(110, 0),
+            };
+            var pctLabel = new Label
+            {
+                Text = $"{pct * 100:0}%",
+                Font = Theme.MonoSmall,
+                ForeColor = Theme.Text,
+                AutoSize = true,
+                Location = new Point(150, 0),
+            };
+            Controls.AddRange([label, countLabel, pctLabel]);
+            Paint += (_, e) =>
+            {
+                var track = new Rectangle(pctLabel.Right + Theme.PadS, 11, Math.Max(10, Width - pctLabel.Right - Theme.PadS * 2), 6);
+                using var trackBrush = new SolidBrush(Theme.Bg3);
+                e.Graphics.FillRectangle(trackBrush, track);
+                var fillW = (int)(track.Width * Math.Clamp(pct, 0, 1));
+                using var fillBrush = new SolidBrush(Theme.FromHex(I18n.ExitColor(reason)));
+                e.Graphics.FillRectangle(fillBrush, track.X, track.Y, fillW, track.Height);
+            };
+        }
     }
 
-    // ── Status + log tail ──────────────────────────────────────────────
-
-    private void RefreshStatus()
+    // ── attention ──────────────────────────────────────────────────────
+    private void RenderAttention()
     {
-        var dotnet = Process.GetProcessesByName("dotnet");
-        // StartTime throws Win32Exception (access denied) when the bot was
-        // launched from another session — pid display only.
-        _lblProcess.Text = dotnet.Length > 0 ? $"RUNNING (pid {dotnet[0].Id})" : "STOPPED";
-        _lblProcess.ForeColor = dotnet.Length > 0 ? Color.Green : Color.Red;
+        var items = DashboardModel.BuildAttention(_portfolio, _pendingOrders, _logEntries, _config);
+        _attentionCount.Text = items.Count.ToString();
+        _attentionCount.BackColor = items.Any(x => x.Severity == "critical") ? Theme.Red2
+            : items.Count > 0 ? Theme.Amber2 : Theme.Green2;
+        _attentionList.Controls.Clear();
+        if (items.Count == 0)
+        {
+            _attentionList.Controls.Add(new Label
+            {
+                Text = "✓ " + I18n.T("allClear"),
+                ForeColor = Theme.Green,
+                AutoSize = true,
+                Margin = new Padding(Theme.PadM),
+            });
+            return;
+        }
+        foreach (var item in items)
+        {
+            var color = item.Severity == "critical" ? Theme.Red : item.Severity == "warning" ? Theme.Amber : Theme.Blue;
+            var row = new AttentionRow(item, color) { Margin = new Padding(Theme.PadS, 0, Theme.PadS, Theme.PadS) };
+            _attentionList.Controls.Add(row);
+        }
+    }
 
+    private sealed class AttentionRow : Panel
+    {
+        public AttentionRow(DashboardModel.AttentionItem item, Color color)
+        {
+            AutoSize = true;
+            BackColor = Color.Transparent;
+            var title = new Label
+            {
+                Text = I18n.AttentionTitle(item.Code) is { Length: > 0 } t ? t : item.Title,
+                Font = Theme.UiBold,
+                ForeColor = Theme.Text,
+                AutoSize = false,
+                AutoEllipsis = true,
+                MaximumSize = new Size(300, 0),
+                Location = new Point(16, 0),
+            };
+            title.Size = TextRenderer.MeasureText(title.Text, title.Font, new Size(300, int.MaxValue));
+            var detail = new Label
+            {
+                Text = item.Detail,
+                Font = Theme.UiSmall,
+                ForeColor = Theme.Text3,
+                AutoSize = false,
+                MaximumSize = new Size(300, 0),
+                Location = new Point(16, title.Bottom),
+            };
+            detail.Size = TextRenderer.MeasureText(detail.Text, detail.Font, new Size(300, int.MaxValue));
+            Controls.Add(title);
+            Controls.Add(detail);
+            Height = detail.Bottom + Theme.PadXs;
+            Width = 320;
+            Paint += (_, e) =>
+            {
+                using var b = new SolidBrush(color);
+                e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+                e.Graphics.FillEllipse(b, 4, 4, 8, 8);
+            };
+        }
+    }
+
+    // ── provider health ────────────────────────────────────────────────
+    private void RenderProviderHealth()
+    {
+        var rows = DashboardModel.BuildProviderHealth(_estimates, _logEntries, _config);
+        var configured = rows.Where(r => r.Configured || r.Enabled).ToList();
+        var visible = configured.Count > 0 ? configured : rows;
+        _providerList.Controls.Clear();
+        foreach (var row in visible)
+        {
+            var state = row.Degraded ? I18n.T("degraded")
+                : row.Configured ? I18n.T("configured")
+                : row.Enabled ? I18n.T("noKey") : I18n.T("off");
+            var stateColor = row.Degraded ? Theme.Red : row.Configured ? Theme.Green : Theme.Text3;
+            var latest = row.LastProbability == null ? "—" : $"{row.LastProbability * 100:0.0}%";
+            var minSamples = Num("calibration_min_samples", 20);
+            var samples = Bool("calibration_weighting_enabled") ? $"n={row.SampleCount}/{minSamples}" : $"n={row.SampleCount}";
+            var calibration = row.Brier == null ? samples : $"{samples} · Brier {row.Brier:0.000}";
+            var weight = row.Weight == null ? "" : $" · w {row.Weight * 100:0}%";
+
+            var panel = new Panel { Height = 40, Width = 320, Margin = new Padding(Theme.PadS, 2, Theme.PadS, 2), BackColor = Color.Transparent };
+            var name = new Label
+            {
+                Text = DashboardModel.ProviderNames.GetValueOrDefault(row.Provider, row.Provider),
+                Font = Theme.UiBold,
+                ForeColor = Theme.Text,
+                AutoSize = true,
+                Location = new Point(0, 0),
+            };
+            var sub = new Label
+            {
+                Text = calibration + weight,
+                Font = Theme.MonoTiny,
+                ForeColor = Theme.Text3,
+                AutoSize = true,
+                Location = new Point(0, name.Bottom),
+            };
+            var stateLabel = new Label
+            {
+                Text = state,
+                Font = Theme.UiSmall,
+                ForeColor = stateColor,
+                AutoSize = true,
+                Location = new Point(panel.Width - 150, 2),
+            };
+            var probLabel = new Label
+            {
+                Text = latest,
+                Font = Theme.MonoTiny,
+                ForeColor = Theme.Text,
+                AutoSize = true,
+                Location = new Point(panel.Width - 60, 3),
+            };
+            panel.Controls.AddRange([name, sub, stateLabel, probLabel]);
+            _providerList.Controls.Add(panel);
+        }
+
+        bool Bool(string key) => DashboardModel.TryGet(_config, key, out var el) && el.ValueKind == JsonValueKind.True;
+        double Num(string key, double def) => DashboardModel.TryGet(_config, key, out var el) && el.ValueKind == JsonValueKind.Number
+            ? el.GetDouble() : def;
+    }
+
+    // ── charts ─────────────────────────────────────────────────────────
+    private void RenderCharts()
+    {
+        RenderPnlChart();
+        RenderCatChart();
+        RenderHistoryChart();
+    }
+
+    private void RenderPnlChart()
+    {
+        var points = DashboardModel.BuildPnlTimeline(_trades);
+        var labels = points.Select(p => I18n.FmtTimeShort(p.Ts)).ToArray();
+        var data = points.Select(p => Math.Round(p.Pnl, 2)).ToArray();
+        var finalVal = data.Length > 0 ? data[^1] : 0;
+        var lineHex = finalVal >= 0 ? "#10b981" : "#ef4444";
+        _pnlChart.SetSeries(data, labels, lineHex, "", "$", "", 0, false);
+        _pnlSummary.Text = points.Count > 0
+            ? I18n.Tf("pnlSummary", I18n.FmtSignedUsd(finalVal), points.Count)
+            : I18n.T("pnlNoCloses");
+    }
+
+    private void RenderCatChart()
+    {
+        var entries = new List<(string, double, string)>();
+        var summary = new List<string>();
+        if (_portfolio.HasValue && DashboardModel.TryGet(_portfolio.Value, "positions", out var positions) &&
+            positions.ValueKind == JsonValueKind.Array && positions.GetArrayLength() > 0)
+        {
+            var catMap = new Dictionary<string, double>();
+            foreach (var p in positions.EnumerateArray())
+            {
+                var cat = DashboardModel.Str(p, "category") is { Length: > 0 } c ? c : "other";
+                catMap[cat] = catMap.GetValueOrDefault(cat) + DashboardModel.Num(p, "shares") * DashboardModel.Num(p, "current_price");
+            }
+            entries = catMap.OrderByDescending(kv => kv.Value)
+                .Select(kv => (kv.Key, Math.Round(kv.Value, 2), GetCatColor(kv.Key)))
+                .ToList();
+            summary.AddRange(entries.Select(e => $"{e.Item1}: {I18n.FmtUsd(e.Item2)}"));
+        }
+        _catChart.SetEntries(entries);
+        _catSummary.Text = summary.Count > 0 ? string.Join("; ", summary) : I18n.T("catEmpty");
+    }
+
+    private void RenderHistoryChart()
+    {
+        var points = _equityHistory.TakeLast(500).ToList();
+        var series = DashboardModel.BuildHistorySeries(points, _historyMode);
+        var labels = points
+            .Select(p => p.TryGetValue("timestamp", out var ts) && Convert.ToDouble(ts) > 0
+                ? I18n.FmtTime(Convert.ToDouble(ts), I18n.Lang) : "")
+            .ToArray();
+        double? min = null, max = null;
+        if (series.Mode == "equity" && series.Values.Length > 0)
+        {
+            var low = series.Values.Min();
+            var high = series.Values.Max();
+            var padding = Math.Max((high - low) * 0.15, Math.Abs(high) * 0.005, 0.05);
+            min = low - padding;
+            max = high + padding;
+        }
+        _historyChart.SetSeries(series.Values, labels, series.Color, series.Background,
+            series.Prefix, series.Suffix, series.Decimals, series.BeginAtZero, min, max, series.Label);
+
+        var last = points.LastOrDefault();
+        var latest = series.Values.Length > 0 ? series.Values[^1] : 0;
+        _historySummary.Text = last != null
+            ? $"{series.Label}: {series.Prefix}{latest.ToString($"N{series.Decimals}", CultureInfo.CurrentCulture)}{series.Suffix} · {points.Count} {I18n.T("pointsWord")} · {I18n.T("apiTotal")}: {I18n.FmtUsd(last.TryGetValue("total_api_cost", out var t) ? Convert.ToDouble(t) : 0)}"
+            : I18n.T("historyWaiting");
+    }
+
+    // ── trades ─────────────────────────────────────────────────────────
+    private void RenderTrades()
+    {
+        _tradesGrid.Rows.Clear();
+        var countLabel = _tradesCount;
+        if (_trades.Count == 0)
+        {
+            if (countLabel != null) countLabel.Text = "0";
+            _tradesGrid.Rows.Add(I18n.T("emptyTrades"));
+            return;
+        }
+        if (countLabel != null) countLabel.Text = _trades.Count.ToString();
+        var sorted = _trades
+            .OrderByDescending(t => DashboardModel.Str(t, "timestamp"))
+            .Take(500);
+        foreach (var t in sorted)
+        {
+            var action = DashboardModel.Str(t, "action");
+            var side = DashboardModel.Str(t, "side");
+            var exit = DashboardModel.Str(t, "exit_reason");
+            var edge = DashboardModel.NumOrNull(t, "edge_at_entry");
+            var kelly = DashboardModel.NumOrNull(t, "kelly_at_entry");
+            var row = _tradesGrid.Rows.Add(
+                DashboardModel.TryGet(t, "timestamp", out var ts)
+                    ? (ts.ValueKind == JsonValueKind.Number ? I18n.FmtTime(ts.GetDouble(), I18n.Lang) : ts.GetString() ?? "")
+                    : "",
+                action, side,
+                Truncate(DashboardModel.Str(t, "question"), 35),
+                DashboardModel.Num(t, "price").ToString("0.0000", CultureInfo.CurrentCulture),
+                I18n.FmtUsd(DashboardModel.Num(t, "size_usd")),
+                DashboardModel.Num(t, "shares").ToString("0.0", CultureInfo.CurrentCulture),
+                edge is > 0 ? $"{edge * 100:0.0}%" : "—",
+                kelly is > 0 ? $"{kelly * 100:0.0}%" : "—",
+                exit.Length > 0 ? exit.Replace('_', ' ') : "—",
+                DashboardModel.TryGet(t, "is_paper", out var pp) && pp.ValueKind == JsonValueKind.True ? "PAPER" : "LIVE");
+            var cells = _tradesGrid.Rows[row].Cells;
+            cells[1].Style.ForeColor = action == "BUY" ? Theme.Green : Theme.Amber;
+            cells[2].Style.ForeColor = side == "YES" ? Theme.Green : Theme.Blue;
+            cells[9].Style.ForeColor = exit.Length > 0 ? Theme.FromHex(I18n.ExitColor(exit)) : Theme.Text3;
+            cells[8].Style.ForeColor = Theme.Text3;
+            cells[10].Style.ForeColor = Theme.Text3;
+        }
+    }
+
+    // ── log ────────────────────────────────────────────────────────────
+    private void AppendLogEntry(DashboardModel.LogEntry entry)
+    {
+        if (DashboardModel.AsTime(entry.Timestamp) <= _logClearedAt) return;
+        _logEntries.Add(entry);
+        if (_logEntries.Count > 500) _logEntries.RemoveAt(0);
+        var notification = DashboardModel.NotificationFromLog(entry);
+        if (notification != null) _notifications.Add(notification);
+        AppendLogLine(entry);
+    }
+
+    private void AppendLogLine(DashboardModel.LogEntry entry)
+    {
+        var cleaned = DashboardModel.CleanLogMessage(entry.Message);
+        var ts = I18n.FmtClock(entry.Timestamp);
+        var level = (entry.Level.Length > 8 ? entry.Level[..8] : entry.Level).ToUpperInvariant().PadRight(8);
+        var color = entry.Level.ToUpperInvariant() switch
+        {
+            "ERROR" or "CRITICAL" => Theme.Red,
+            "WARNING" => Theme.Amber,
+            "DEBUG" or "TRACE" => Theme.Text3,
+            _ => Theme.Text2,
+        };
+        _logBox.SelectionStart = _logBox.TextLength;
+        _logBox.SelectionLength = 0;
+        _logBox.SelectionColor = Theme.Text3;
+        _logBox.AppendText($"{ts}  ");
+        _logBox.SelectionColor = color;
+        _logBox.AppendText($"{level}  ");
+        _logBox.SelectionColor = Theme.Text;
+        _logBox.AppendText(cleaned + Environment.NewLine);
+        if (_logBox.TextLength > 400_000)
+        {
+            _logBox.Text = _logBox.Text[^300_000..];
+        }
+        if (_autoscroll.Checked)
+        {
+            _logBox.SelectionStart = _logBox.TextLength;
+            _logBox.ScrollToCaret();
+        }
+    }
+
+    private void ExportLog()
+    {
+        using var dlg = new SaveFileDialog { DefaultExt = "txt", Filter = "Log Files (*.txt;*.log)|*.txt;*.log|All Files (*.*)|*.*" };
+        dlg.FileName = $"bot-log-{DateTimeOffset.UtcNow:yyyy-MM-dd_HH-mm-ss}.txt";
+        if (dlg.ShowDialog(this) != DialogResult.OK) return;
+        File.WriteAllText(dlg.FileName, DashboardModel.FormatLogText(_logEntries), new UTF8Encoding(false));
+    }
+
+    private void CopyLog()
+    {
         try
         {
-            var taskOut = RunCapture("schtasks", "/Query /TN PMBWatchdog /FO LIST");
-            var running = taskOut.Split('\n').Any(l => l.Trim().StartsWith("Status:") && l.Contains("Running"));
-            _lblWatchdog.Text = running ? "Running" : "Not running";
+            Clipboard.SetText(DashboardModel.FormatLogText(_logEntries));
+            _logBox.SelectionStart = _logBox.TextLength;
         }
-        catch { _lblWatchdog.Text = "?"; }
-
-        try
-        {
-            _lstStatus.BeginUpdate();
-            _lstStatus.Items.Clear();
-            var node = JsonNode.Parse(File.ReadAllText(PortfolioPath))!.AsObject();
-            var bankroll = node["bankroll"]?.GetValue<double>() ?? 0;
-            var positions = node["positions"]?.AsArray() ?? new JsonArray();
-            double exposure = 0, unrealized = 0;
-            foreach (var p in positions)
-            {
-                var o = p!.AsObject();
-                var q = o["question"]?.GetValue<string>() ?? "?";
-                exposure += o["size_usd"]?.GetValue<double>() ?? 0;
-                var pnl = o["unrealized_pnl"]?.GetValue<double>() ?? 0;
-                unrealized += pnl;
-                _lstStatus.Items.Add(
-                    $"  {q[..Math.Min(58, q.Length)]} | {o["side"]} {o["shares"]} @ {o["entry_price"]:0.00} → {o["current_price"]:0.00} | PnL {pnl:+0.00;-0.00}");
-            }
-            _lstStatus.Items.Insert(0,
-                $"Bankroll ${bankroll:0.00} | {positions.Count} pos | exposure ${exposure:0.00} | unrealized {unrealized:+0.00;-0.00}");
-            _lstStatus.EndUpdate();
-        }
-        catch { /* portfolio.json mid-write — the next tick retries */ }
+        catch { /* clipboard can be locked by another process */ }
     }
 
-    private static string RunCapture(string exe, string args)
+    private void ClearLog()
     {
-        var psi = new ProcessStartInfo(exe, args) { UseShellExecute = false, RedirectStandardOutput = true, CreateNoWindow = true };
-        using var p = Process.Start(psi)!;
-        return p.StandardOutput.ReadToEnd();
+        _logClearedAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        _logEntries.Clear();
+        _logBox.Clear();
     }
 
-    private void TailLog(bool initial = false)
+    // ── header actions ─────────────────────────────────────────────────
+    private void UpdateBotStatusBadge()
     {
+        if (_botRunning)
+        {
+            _statusBadge.Set(I18n.T("statusRunning"), Theme.Green, Theme.Green2);
+            _startStopBtn.Text = I18n.T("stopBtn");
+            _startStopBtn.Success = false;
+            _startStopBtn.Danger = true;
+            _startStopBtn.ForeColor = Theme.Red;
+        }
+        else
+        {
+            _statusBadge.Set(I18n.T("statusStopped"), Theme.Text2, Theme.Bg3);
+            _startStopBtn.Text = I18n.T("startBtn");
+            _startStopBtn.Danger = false;
+            _startStopBtn.Success = true;
+            _startStopBtn.ForeColor = Theme.Green;
+        }
+        _startStopBtn.Invalidate();
+    }
+
+    private async void StartStopClicked()
+    {
+        if (_botRunning)
+        {
+            if (MessageBox.Show(this, I18n.T("stopRunningBot"), Text, MessageBoxButtons.YesNo,
+                    MessageBoxIcon.Question) != DialogResult.Yes) return;
+            await _bot.StopAsync();
+            _botRunning = false;
+            UpdateBotStatusBadge();
+            return;
+        }
         try
         {
-            if (!File.Exists(LogPath)) return;
-            using var fs = new FileStream(LogPath, FileMode.Open, FileAccess.Read,
-                FileShare.ReadWrite | FileShare.Delete);
-            if (fs.Length < _logPos) { _logPos = 0; if (!initial) _txtLog.Clear(); }
-            fs.Seek(_logPos, SeekOrigin.Begin);
-            var toRead = (int)Math.Min(fs.Length - _logPos, initial ? 40_000 : 200_000);
-            if (toRead <= 0 && !initial) return;
-            var chunk = new byte[toRead];
-            var read = fs.Read(chunk, 0, toRead);
-            _logPos += read;
-            var text = Encoding.UTF8.GetString(chunk, 0, read).Replace("\0", "");
-            if (initial)
-            {
-                _txtLog.Text = text;
-                _txtLog.SelectionStart = _txtLog.TextLength;
-                _txtLog.ScrollToCaret();
-            }
-            else if (text.Length > 0)
-            {
-                _txtLog.AppendText(text);
-                if (_txtLog.TextLength > 400_000) _txtLog.Text = _txtLog.Text[^300_000..];
-                _txtLog.SelectionStart = _txtLog.TextLength;
-                _txtLog.ScrollToCaret();
-            }
+            _config = _store.ReadConfig();
+            using var dlg = new StartDialog(_config, _settings);
+            if (dlg.ShowDialog(this) != DialogResult.OK) return;
+            _settings.Set("bot-mode", JsonSerializer.SerializeToNode(dlg.Mode));
+            _settings.Set("bot-verbose", JsonSerializer.SerializeToNode(dlg.Verbose));
+            _settings.Set("bot-console", JsonSerializer.SerializeToNode(dlg.ConsoleFlag));
+            _settings.Save();
+
+            var pid = _bot.Start(dlg.Mode, dlg.Verbose, dlg.ConsoleFlag, _config);
+            _botRunning = true;
+            UpdateBotStatusBadge();
+            ClearLog();
+            var message = I18n.Tf("botStarted", pid, dlg.Mode);
+            AppendLogEntry(new DashboardModel.LogEntry(DateTimeOffset.UtcNow.ToString("o"), "INFO", message,
+                DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()));
+            _notifications.Add(new DashboardModel.Notification("lifecycle", "info",
+                DateTimeOffset.UtcNow.ToString("o"), message, "", false));
         }
-        catch (IOException) { /* log held mid-write — the next tick retries */ }
+        catch (Exception ex)
+        {
+            var message = I18n.Tf("startError", ex.Message);
+            _notifications.Add(new DashboardModel.Notification("error", "critical",
+                DateTimeOffset.UtcNow.ToString("o"), message, "", false));
+            MessageBox.Show(this, message, Text, MessageBoxButtons.OK, MessageBoxIcon.Error);
+        }
+    }
+
+    private void OpenConfig()
+    {
+        _config = _store.ReadConfig();
+        using var dlg = new ConfigDialog(_config, _store, _settings);
+        if (dlg.ShowDialog(this) == DialogResult.OK && dlg.Saved)
+        {
+            _config = _store.ReadConfig();
+            SafeRefresh();
+        }
+    }
+
+    private void BrowseDataDir()
+    {
+        using var dlg = new FolderBrowserDialog { Description = "Select bot data directory (e.g. polymarket_bot/data)" };
+        if (dlg.ShowDialog(this) != DialogResult.OK) return;
+        _store.SetDataDir(dlg.SelectedPath);
+        _dataDirLabel.Text = _store.DataDir;
+        SafeRefresh();
+    }
+
+    private void ToggleLanguage()
+    {
+        I18n.Lang = I18n.Lang == "ru" ? "en" : "ru";
+        _settings.Set("lang", JsonSerializer.SerializeToNode(I18n.Lang));
+        _settings.Save();
+        _langBtn.Text = I18n.Lang == "ru" ? "EN" : "RU";
+        // re-render dynamic content with the new language
+        _ = RefreshAll();
+        UpdateBotStatusBadge();
+        _haltedBadge.Set(I18n.T("statusHalted"), Theme.Amber, Theme.Amber2);
+        _statusBadge.Set(_botRunning ? I18n.T("statusRunning") : I18n.T("statusStopped"),
+            _botRunning ? Theme.Green : Theme.Text2, _botRunning ? Theme.Green2 : Theme.Bg3);
+    }
+
+    private void ToggleTheme()
+    {
+        Theme.Apply(!Theme.IsLight);
+        _settings.Set("theme", JsonSerializer.SerializeToNode(Theme.IsLight ? "light" : "dark"));
+        _settings.Save();
+        _themeBtn.Text = Theme.IsLight ? "🌙" : "☀";
+        ApplyThemeRecursive(this);
+        foreach (var action in _restyle) action();
+        Invalidate(true);
+    }
+
+    private static void ApplyThemeRecursive(Control control)
+    {
+        foreach (Control c in control.Controls)
+        {
+            if (c is Widgets.Card card)
+            {
+                card.BackColor = Theme.Bg2;
+                ApplyThemeRecursive(card);
+                continue;
+            }
+            if (c is DataGridView grid)
+            {
+                StyleGrid(grid);
+                continue;
+            }
+            if (c is RichTextBox rtb)
+            {
+                rtb.BackColor = Theme.IsLight ? Color.White : Color.FromArgb(20, 20, 24);
+                continue;
+            }
+            if (c is LineChart or DonutChart)
+            {
+                c.BackColor = Theme.Bg2;
+                continue;
+            }
+            if (c is SplitContainer || c is TableLayoutPanel || c is FlowLayoutPanel)
+            {
+                c.BackColor = Theme.Bg;
+            }
+            if (c is Panel { BackColor: Color.Transparent }) { /* keep transparent */ }
+            ApplyThemeRecursive(c);
+        }
+    }
+
+    protected override void OnFormClosing(FormClosingEventArgs e)
+    {
+        _refreshTimer.Stop();
+        _store.Dispose();
+        _notifications.Dispose();
+        _settings.Save();
+        base.OnFormClosing(e);
     }
 }
+
+/// <summary>End of file.</summary>
+// (settings root accessor removed — DashboardSettings.RepoRoot is authoritative)
