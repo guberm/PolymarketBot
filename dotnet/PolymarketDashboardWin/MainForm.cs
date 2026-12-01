@@ -110,6 +110,7 @@ public sealed class MainForm : Form
 
         Text = "Polymarket Bot Dashboard";
         Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); // exe icon (app.ico)
+        InitTrayIcon();
         MinimumSize = new Size(1280, 720);
         Size = new Size(1680, 980);
         StartPosition = FormStartPosition.CenterScreen;
@@ -1596,8 +1597,46 @@ public sealed class MainForm : Form
         }
     }
 
+    private NotifyIcon? _tray;
+    private bool _trayHintShown;
+
+    private void InitTrayIcon()
+    {
+        _tray = new NotifyIcon
+        {
+            Icon = Icon,
+            Text = "Polymarket Bot Dashboard",
+            Visible = true,
+        };
+        _tray.MouseClick += (_, e) =>
+        {
+            if (e.Button == MouseButtons.Left)
+            {
+                Show();
+                WindowState = FormWindowState.Normal;
+                Activate();
+            }
+        };
+        _tray.Disposed += (_, _) => _tray = null;
+        Resize += (_, _) =>
+        {
+            if (WindowState == FormWindowState.Minimized && Visible)
+            {
+                Hide();
+                if (!_trayHintShown)
+                {
+                    _trayHintShown = true;
+                    _tray?.ShowBalloonTip(2500, "Polymarket Bot Dashboard", I18n.Lang == "ru"
+                        ? "Приложение свёрнуто в трей. Клик по иконке — открыть."
+                        : "Minimized to tray. Click the icon to reopen.");
+                }
+            }
+        };
+    }
+
     protected override void OnFormClosing(FormClosingEventArgs e)
     {
+        _tray?.Dispose();
         _refreshTimer.Stop();
         _store.Dispose();
         _notifications.Dispose();
