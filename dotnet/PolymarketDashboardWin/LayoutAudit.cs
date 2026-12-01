@@ -1,3 +1,5 @@
+using System.Text;
+
 namespace PolymarketDashboard;
 
 /// <summary>Automated layout QA — walks the control tree and asserts the

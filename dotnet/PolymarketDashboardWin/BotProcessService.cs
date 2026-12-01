@@ -189,7 +189,6 @@ public sealed class BotProcessService
         _botProcess = null;
         _activeVpn = null;
         BotStopped?.Invoke(code);
-        BotStoppedNative?.Invoke(code);
     }
 
     public async Task StopAsync()

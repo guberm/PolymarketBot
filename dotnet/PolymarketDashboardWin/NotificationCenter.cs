@@ -283,7 +283,7 @@ public sealed class NotificationCenter : IDisposable
         private static string FormatTime(string iso)
         {
             if (DateTimeOffset.TryParse(iso, CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal, out var dto))
-                return dto.ToLocalTime().ToString("MMM d, HH:mm", CultureInfo.CurrentCulture);
+                return dto.LocalDateTime.ToString("MMM d, HH:mm", CultureInfo.CurrentCulture);
             return iso;
         }
     }

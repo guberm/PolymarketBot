@@ -1,3 +1,5 @@
+using System.Text.Json;
+
 namespace PolymarketDashboard;
 
 internal static class Program

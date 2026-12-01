@@ -175,14 +175,14 @@ public static class I18n
     }
 
     public static string FmtTimeShort(double ts) =>
-        DateTimeOffset.FromUnixTimeSeconds((long)ts).ToLocalTime().ToString("MMM d");
+        DateTimeOffset.FromUnixTimeSeconds((long)ts).LocalDateTime.ToString("MMM d");
 
     public static string FmtClock(string iso)
     {
         if (long.TryParse(iso, out _))
-            return DateTimeOffset.FromUnixTimeSeconds(long.Parse(iso)).LocalTime.ToString("HH:mm:ss");
+            return DateTimeOffset.FromUnixTimeSeconds(long.Parse(iso)).LocalDateTime.ToString("HH:mm:ss");
         return DateTimeOffset.TryParse(iso, CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal, out var dto)
-            ? dto.ToLocalTime().ToString("HH:mm:ss") : iso;
+            ? dto.LocalDateTime.ToString("HH:mm:ss") : iso;
     }
 
     public static string ExitLabel(string reason) => reason switch
