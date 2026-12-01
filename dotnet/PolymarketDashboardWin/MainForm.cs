@@ -155,6 +155,7 @@ public sealed class MainForm : Form
             WireEvents();
             Theme.ApplyScrollbars(this);
             EnableDoubleBuffer(this);
+            LogWindowState("load");
             _providerList.Resize += (_, _) => LayoutProviderRows();
             ClampToScreen();
             Microsoft.Win32.SystemEvents.DisplaySettingsChanged += (_, _) => ClampToScreen();
@@ -743,6 +744,22 @@ public sealed class MainForm : Form
 
     /// <summary>Вписывает окно в рабочую область экрана — при смене разрешения
     /// панель больше не остаётся за краем экрана.</summary>
+    /// <summary>Диагностика положения окна: пишем в файл, чтобы по факту видеть,
+    /// что происходит на втором мониторе (из SSH сессию пользователя не видно).</summary>
+    private void LogWindowState(string tag)
+    {
+        try
+        {
+            var wa = Screen.FromControl(this).WorkingArea;
+            var screen = Screen.FromControl(this);
+            var line = $"[{DateTime.Now:HH:mm:ss}] {tag} state={WindowState} bounds={Bounds} " +
+                       $"screen={screen.Bounds} work={wa} primary={screen.Primary} dpi={DeviceDpi} " +
+                       $"autoscale={AutoScaleFactor} minimum={MinimumSize}\n";
+            File.AppendAllText(@"C:\Users\Public\pmb-window-diag.txt", line);
+        }
+        catch { /* diagnostics is best-effort */ }
+    }
+
     private void ClampToScreen()
     {
         var wa = Screen.FromControl(this).WorkingArea;
@@ -753,7 +770,11 @@ public sealed class MainForm : Form
         var x = Math.Min(Math.Max(Location.X, wa.X), wa.X + wa.Width - w);
         var y = Math.Min(Math.Max(Location.Y, wa.Y), wa.Y + wa.Height - h);
         if (Width != w || Height != h || Location != new Point(x, y))
+        {
+            LogWindowState("clamp:before");
             SetBounds(x, y, w, h);
+            LogWindowState("clamp:after");
+        }
     }
 
     /// <summary>Двойная буферизация: убирает мерцание при каждой перерисовке
@@ -1768,6 +1789,7 @@ public sealed class MainForm : Form
     }
 
     private const int WM_EXITSIZEMOVE = 0x0232;
+    private bool _maximizeClamp = true;
 
     protected override void WndProc(ref Message m)
     {
@@ -1775,6 +1797,11 @@ public sealed class MainForm : Form
         // конец перетаскивания/ресайза: WinForms ResizeEnd при move не срабатывает —
         // окно, утащенное на меньший монитор, оставалось больше экрана и обрезалось
         if (m.Msg == WM_EXITSIZEMOVE && WindowState == FormWindowState.Normal) ClampToScreen();
+        if (m.Msg == 0x0005 /* WM_SIZE */ && WindowState == FormWindowState.Maximized && _maximizeClamp)
+        {
+            _maximizeClamp = false;
+            BeginInvoke(() => { ClampToScreen(); LogWindowState("maximized"); _maximizeClamp = true; });
+        }
     }
 
     protected override void OnFormClosing(FormClosingEventArgs e)
