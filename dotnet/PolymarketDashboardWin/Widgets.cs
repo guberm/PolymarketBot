@@ -413,7 +413,8 @@ public static class DarkControls
         {
             SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer |
                      ControlStyles.ResizeRedraw | ControlStyles.UserPaint, true);
-            BackColor = Color.Transparent;
+            // BackColor stays ambient (inherits parent) — Control does not
+            // support transparent backgrounds
             ForeColor = Theme.Text;
             Cursor = Cursors.Hand;
             Height = 22;
