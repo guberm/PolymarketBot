@@ -1201,6 +1201,11 @@ public sealed class MainForm : Form
                 Location = new Point(panel.Width - 60, 3),
             };
             panel.Controls.AddRange([name, sub, stateLabel, probLabel]);
+            panel.Resize += (_, _) =>
+            {
+                stateLabel.Left = Math.Max(0, panel.Width - 150);
+                probLabel.Left = Math.Max(stateLabel.Right + 2, panel.Width - 60);
+            };
             _providerList.Controls.Add(panel);
         }
 
