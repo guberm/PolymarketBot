@@ -515,7 +515,7 @@ public sealed class MainForm : Form
         var icons = new[] { "✕", "⎘", "⬇", "📂" };
         void LayoutLogControls()
         {
-            var left = logCard._titleLabel.Right + Theme.PadS;
+            var left = Math.Max(logCard._titleLabel.Right + Theme.PadS, Theme.PadM);
             var width = Math.Max(140, logCard.Header.Width - left - Theme.PadS);
             var narrow = width < 460;
             logCard.Header.Height = narrow ? 58 : 30; // second control row when narrow
