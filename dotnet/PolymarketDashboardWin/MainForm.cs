@@ -515,7 +515,10 @@ public sealed class MainForm : Form
         var icons = new[] { "✕", "⎘", "⬇", "📂" };
         void LayoutLogControls()
         {
-            var left = Math.Max(logCard._titleLabel.Right + Theme.PadS, Theme.PadM);
+            // measure the title text directly — Dock=Left AutoSize width lags
+            // behind during layout, and a stale Right value overlaps the controls
+            var titleW = TextRenderer.MeasureText(logCard._titleLabel.Text, logCard._titleLabel.Font).Width;
+            var left = Math.Max(Theme.PadM + titleW + Theme.PadS, Theme.PadM);
             var width = Math.Max(140, logCard.Header.Width - left - Theme.PadS);
             var narrow = width < 460;
             logCard.Header.Height = narrow ? 58 : 30; // second control row when narrow
@@ -1150,6 +1153,7 @@ public sealed class MainForm : Form
             {
                 Width = Math.Max(120, p.ClientSize.Width - Theme.PadS * 2);
                 var textWidth = Math.Max(60, Width - 18);
+                Label? titleL = null, detailL = null;
                 foreach (Control c in Controls)
                 {
                     if (c is Label l)
@@ -1158,8 +1162,10 @@ public sealed class MainForm : Form
                         l.Height = TextRenderer.MeasureText(l.Text, l.Font,
                             new Size(textWidth, int.MaxValue), TextFormatFlags.WordBreak).Height + 2;
                         l.Left = 16;
+                        if (titleL == null) titleL = l; else detailL = l;
                     }
                 }
+                if (titleL != null && detailL != null) detailL.Top = titleL.Bottom + 2;
                 p.Resize -= OnParentResize;
                 p.Resize += OnParentResize;
                 Height = Controls.OfType<Label>().Max(l => l.Bottom) + Theme.PadXs;
