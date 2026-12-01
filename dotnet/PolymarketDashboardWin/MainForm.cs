@@ -131,7 +131,6 @@ public sealed class MainForm : Form
         // re-add header controls now that buttons exist
         _headerRight.Controls.Clear();
         _headerRight.Controls.AddRange([_lastUpdated, _langBtn, _themeBtn, _notifications.Bell, _configBtn, _startStopBtn]);
-        foreach (Control c in _headerRight.Controls) StyleHeaderControl(c);
         PositionHeaderRight();
 
         // dock order (reverse of add order): header topmost, stats below, split fills
