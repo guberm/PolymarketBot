@@ -1084,6 +1084,7 @@ public sealed class MainForm : Form
             var row = new ExitRow(reason, count, pct) { Margin = new Padding(Theme.PadS, 2, Theme.PadS, 2) };
             _exitList.Controls.Add(row);
         }
+        _exitList.ResumeLayout();
     }
 
     private sealed class ExitRow : Panel
@@ -1166,9 +1167,6 @@ public sealed class MainForm : Form
         private void OnParentResize(object? sender, EventArgs e) => Stretch();
     }
 
-        _exitList.ResumeLayout();
-    }
-
     // ── attention ──────────────────────────────────────────────────────
     private void RenderAttention()
     {
@@ -1198,8 +1196,6 @@ public sealed class MainForm : Form
             var row = new AttentionRow(item, color) { Margin = new Padding(Theme.PadS, 0, Theme.PadS, Theme.PadS) };
             _attentionList.Controls.Add(row);
         }
-    }
-
         _attentionList.ResumeLayout();
     }
 
