@@ -200,7 +200,7 @@ if (console_)
     Console.WriteLine($"  Caps: event {config.MaxEventExposurePct:P0}, category {config.MaxCategoryExposurePct:P0}, max {config.MaxConcurrentPositions} positions");
     Console.WriteLine($"  Scan: every {config.ScanIntervalMinutes}min, {config.MarketsPerCycle} markets/cycle");
     var _ensLabel = config.MultiProvider ? $"multi x{config.EnsembleSize}" : config.AiProvider;
-    Console.WriteLine($"  AI: {_ensLabel} | Funder: {ShortAddr(config.PolymarketFunderAddress)}");
+    Console.WriteLine($"  AI: {_ensLabel} | Funder: {Banner.ShortAddr(config.PolymarketFunderAddress)}");
     Console.WriteLine($"{new string('=', 60)}\n");
 }
 
