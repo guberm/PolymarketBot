@@ -383,80 +383,51 @@ public sealed class ConfigDialog : Form
             case "bool":
             {
                 group.Height = 46;
-                var cb = new CheckBox
+                var cb = new Widgets.DarkToggle
                 {
-                    AutoSize = true,
+                    Text = "",
                     Location = new Point(340 - 24 - Theme.PadS, Theme.PadS + 2),
-                                        Checked = BoolVal(f),
+                    Size = new Size(24, 22),
+                    Checked = BoolVal(f),
                 };
-                if (f.Danger)
-                    cb.CheckedChanged += (_, _) =>
-                    {
-                        if (cb.Checked)
-                        {
-                            var answer = MessageBox.Show(this, I18n.T("liveConfirmTitle"), "LIVE TRADING",
-                                MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2);
-                            if (answer != DialogResult.Yes) cb.Checked = false;
-                        }
-                    };
-                cb.Tag = "side";
-                Theme.Style(cb);
-                group.Controls.Add(cb);
-                _inputs[f.Key] = cb;
-                return group;
-            }
             case "provider-select":
             {
-                var combo = new ComboBox
+                var combo = new Widgets.DarkCombo
                 {
-                    DropDownStyle = ComboBoxStyle.DropDownList,
                     Location = new Point(Theme.PadS, inputTop),
                     Width = 340 - Theme.PadS * 2,
-                                        Height = inputHeight,
                     Font = Theme.Ui,
                 };
-                foreach (var (key, name) in ProviderNames)
-                    combo.Items.Add(new ComboItem(key, name));
-                var current = StrVal(f) is { Length: > 0 } cur ? cur : "anthropic";
-                var idx = combo.Items.OfType<ComboItem>().ToList().FindIndex(i => i.Key == current);
-                combo.SelectedIndex = Math.Max(0, idx);
-                Theme.Style(combo);
+                combo.SetItems(
+                    ProviderNames.Select(kv => (kv.Key, kv.Value)).ToList(),
+                    StrVal(f) is { Length: > 0 } cur ? cur : "anthropic");
                 group.Controls.Add(combo);
                 _inputs[f.Key] = combo;
                 return group;
             }
             case "select":
             {
-                var combo = new ComboBox
+                var combo = new Widgets.DarkCombo
                 {
-                    DropDownStyle = ComboBoxStyle.DropDownList,
                     Location = new Point(Theme.PadS, inputTop),
                     Width = 340 - Theme.PadS * 2,
-                                        Font = Theme.Ui,
+                    Font = Theme.Ui,
                 };
-                foreach (var (value, labelEn) in f.Options ?? [])
-                {
-                    var display = f.Key == "network_mode" ? labelEn : value;
-                    combo.Items.Add(new ComboItem(value, display));
-                }
-                var current = StrVal(f) is { Length: > 0 } cur2 ? cur2 : f.Default ?? (f.Options?.FirstOrDefault().Value ?? "");
-                var idx = combo.Items.OfType<ComboItem>().ToList().FindIndex(i => i.Key == current);
-                combo.SelectedIndex = Math.Max(0, idx);
+                combo.SetItems(
+                    (f.Options ?? []).Select(o => (o.Value, o.LabelEn)).ToList(),
+                    StrVal(f) is { Length: > 0 } cur2 ? cur2 : f.Default ?? (f.Options?.FirstOrDefault().Value ?? ""));
                 if (f.Key == "network_mode")
-                    combo.SelectedIndexChanged += (_, _) => ApplyNetworkVisibility();
+                    combo.SelectedChanged += (_, _) => ApplyNetworkVisibility();
                 if (f.Key == "email_security")
-                {
-                    combo.SelectedIndexChanged += (_, _) =>
+                    combo.SelectedChanged += (_, _) =>
                     {
-                        var sel = ((ComboItem)combo.SelectedItem!).Key;
-                        if (_portBox is { } port && !port.ReadOnly && _inputs.TryGetValue("email_smtp_port", out var existing) && existing == port)
+                        var sel = combo.SelectedKey ?? "";
+                        if (_portBox is { } port && _inputs.TryGetValue("email_smtp_port", out var existing) && existing == port)
                         {
                             if (sel == "starttls") port.Text = "587";
                             if (sel == "ssl") port.Text = "465";
                         }
                     };
-                }
-                Theme.Style(combo);
                 group.Controls.Add(combo);
                 _inputs[f.Key] = combo;
                 return group;
@@ -486,15 +457,15 @@ public sealed class ConfigDialog : Form
             }
             case "model-select":
             {
-                var combo = new ComboBox
+                var tb = new TextBox
                 {
-                    DropDownStyle = ComboBoxStyle.DropDown,
                     Location = new Point(Theme.PadS, inputTop),
                     Width = 340 - Theme.PadS * 3 - 72,
-                                        Font = Theme.Ui,
+                    Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right,
+                    Font = Theme.Ui,
                     Text = StrVal(f),
                 };
-                var load = new Widgets.FlatButton { Text = I18n.T("loadModels"), Success = false, Secondary = true, ForeColor = Theme.Text };
+                var load = new Widgets.FlatButton { Text = I18n.T("loadModels"), Secondary = true, ForeColor = Theme.Text };
                 load.Click += async (_, _) =>
                 {
                     load.Text = "⟳";
@@ -505,10 +476,15 @@ public sealed class ConfigDialog : Form
                         var models = await FetchModels(provider);
                         if (models is { Count: > 0 })
                         {
-                            combo.Items.Clear();
-                            foreach (var m in models) combo.Items.Add(m);
-                            if (combo.Text.Length > 0 && !models.Contains(combo.Text))
-                                combo.Items.Insert(0, combo.Text);
+                            // themed menu — the choice is written into the box
+                            var menu = new ContextMenuStrip { BackColor = Theme.Bg3, ForeColor = Theme.Text, ShowImageMargin = false };
+                            foreach (var m in models.Take(50))
+                            {
+                                var mi = new ToolStripMenuItem(m) { BackColor = Theme.Bg3, ForeColor = Theme.Text };
+                                mi.Click += (_, _) => tb.Text = m;
+                                menu.Items.Add(mi);
+                            }
+                            menu.Show(load, new Point(0, load.Height));
                             load.Text = $"✓ {models.Count}";
                         }
                         else load.Text = "✗";
@@ -519,11 +495,11 @@ public sealed class ConfigDialog : Form
                     reset.Start();
                 };
                 load.Location = new Point(340 - load.Width - Theme.PadS, inputTop - 2);
-                load.Tag = "side";
-                Theme.Style(combo);
-                group.Controls.Add(combo);
+                load.Anchor = AnchorStyles.Top | AnchorStyles.Right;
+                Theme.Style(tb);
+                group.Controls.Add(tb);
                 group.Controls.Add(load);
-                _inputs[f.Key] = combo;
+                _inputs[f.Key] = tb;
                 return group;
             }
             case "password":
@@ -587,8 +563,8 @@ public sealed class ConfigDialog : Form
     }
 
     private string ProviderOfCurrent() =>
-        _inputs.TryGetValue("ai_provider", out var c) && c is ComboBox cb && cb.SelectedItem is ComboItem item
-            ? item.Key : "anthropic";
+        _inputs.TryGetValue("ai_provider", out var c) && c is Widgets.DarkCombo cb
+            ? cb.SelectedKey ?? "anthropic" : "anthropic";
 
     private async Task<List<string>?> FetchModels(string provider)
     {
@@ -659,11 +635,6 @@ public sealed class ConfigDialog : Form
         return null;
     }
 
-    private sealed record ComboItem(string Key, string Display)
-    {
-        public override string ToString() => Display;
-    }
-
     private string StrVal(FieldDef f)
     {
         if (!DashboardModel.TryGet(_config, f.Key, out var el)) return f.Default ?? "";
@@ -682,8 +653,8 @@ public sealed class ConfigDialog : Form
 
     private void ApplyNetworkVisibility()
     {
-        var mode = _inputs.TryGetValue("network_mode", out var c) && c is ComboBox cb && cb.SelectedItem is ComboItem item
-            ? item.Key
+        var mode = _inputs.TryGetValue("network_mode", out var c) && c is Widgets.DarkCombo cb
+            ? cb.SelectedKey ?? "direct"
             : DashboardModel.ConnectionMode(_config);
         foreach (var (def, group) in _fieldGroups)
         {
@@ -703,17 +674,12 @@ public sealed class ConfigDialog : Form
             if (!_inputs.TryGetValue(def.Key, out var input)) continue;
             switch (input)
             {
-                case CheckBox cb:
-                    newConfig[def.Key] = cb.Checked;
+                case Widgets.DarkToggle dt:
+                    newConfig[def.Key] = dt.Checked;
                     break;
-                case ComboBox combo:
-                {
-                    if (combo.DropDownStyle == ComboBoxStyle.DropDownList && combo.SelectedItem is ComboItem item)
-                        newConfig[def.Key] = item.Key;
-                    else
-                        newConfig[def.Key] = combo.Text;
+                case Widgets.DarkCombo dc:
+                    newConfig[def.Key] = dc.SelectedKey ?? "";
                     break;
-                }
                 case TextBox tb:
                 {
                     if (def.Type == "number")

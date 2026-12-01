@@ -69,7 +69,7 @@ public static class Widgets
         var b = new FlatButton { Text = text };
         switch (kind)
         {
-            case "success": b.Success = true; b.ForeColor = Theme.Green; break;
+            case "success": b.Success = true; b.ForeColor = Color.FromArgb(167, 243, 208); break;
             case "danger": b.Danger = true; b.ForeColor = Theme.Red; break;
             case "ghost": b.Ghost = true; b.ForeColor = Theme.Text2; break;
             case "accent": b.Accent = true; b.ForeColor = Theme.Blue; break;
@@ -295,6 +295,153 @@ public static class Widgets
             g.FillPath(bgBrush, path);
             TextRenderer.DrawText(g, _text, Font, ClientRectangle, _fg,
                 TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine);
+        }
+
+        protected override void OnTextChanged(EventArgs e) => Invalidate();
+    }
+}
+
+/// <summary>Owner-drawn replacements for the system ComboBox/CheckBox —
+/// the system glyphs can't be themed and render as white patches on dark.</summary>
+public static class DarkControls
+{
+    /// <summary>Dark dropdown: click → themed menu with the options.
+    /// Replaces ComboBox (DropDownList) — the ▼ button is system-white.</summary>
+    public sealed class DarkCombo : Control
+    {
+        private List<(string Key, string Display)> _items = new();
+        private readonly Dictionary<string, string> _keyByDisplay = new();
+        private int _index = -1;
+        private readonly ContextMenuStrip _menu = new()
+        {
+            BackColor = Theme.Bg3,
+            ForeColor = Theme.Text,
+            ShowImageMargin = false,
+        };
+
+        public event EventHandler? SelectedChanged;
+
+        public DarkCombo()
+        {
+            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer |
+                     ControlStyles.ResizeRedraw | ControlStyles.UserPaint, true);
+            BackColor = Theme.Bg3;
+            ForeColor = Theme.Text;
+            Height = Theme.InputH;
+            Cursor = Cursors.Hand;
+            _menu.ItemClicked += (_, args) =>
+            {
+                var clickedKey = _keyByDisplay.TryGetValue(args.ClickedItem.Text, out var k) ? k : "";
+                _index = _items.FindIndex(i => i.Key == clickedKey);
+                _menu.Close();
+                Invalidate();
+                SelectedChanged?.Invoke(this, EventArgs.Empty);
+            };
+        }
+
+        public void SetItems(List<(string Key, string Display)> items, string selectedKey)
+        {
+            _items = items;
+            _menu.Items.Clear();
+            _keyByDisplay.Clear();
+            foreach (var (key, display) in items)
+            {
+                _keyByDisplay[display] = key;
+                var item = new ToolStripMenuItem(display)
+                {
+                    BackColor = Theme.Bg3,
+                    ForeColor = Theme.Text,
+                };
+                item.MouseEnter += (_, _) => item.ForeColor = Theme.Text;
+                _menu.Items.Add(item);
+            }
+            _index = items.FindIndex(i => i.Key == selectedKey);
+            Invalidate();
+        }
+
+        public string? SelectedKey =>
+            _index >= 0 && _index < _items.Count ? _items[_index].Key : null;
+
+        protected override void OnClick(EventArgs e)
+        {
+            base.OnClick(e);
+            if (_items.Count == 0) return;
+            _menu.Show(this, new Point(0, Height));
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            var g = e.Graphics;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            using var bg = new SolidBrush(Theme.Bg3);
+            using var path = Widgets.Rounded(ClientRectangle, 6);
+            g.FillPath(bg, path);
+            using var border = new Pen(Theme.Border2);
+            g.DrawPath(border, path);
+            var text = _index >= 0 && _index < _items.Count ? _items[_index].Display : "";
+            const int arrowZone = 22;
+            TextRenderer.DrawText(g, text, Font,
+                new Rectangle(Theme.PadS, 0, Width - arrowZone - Theme.PadS * 2, Height),
+                Theme.Text, TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
+            TextRenderer.DrawText(g, "▼", Font,
+                new Rectangle(Width - arrowZone - 4, 0, arrowZone, Height),
+                Theme.Text2, TextFormatFlags.VerticalCenter | TextFormatFlags.HorizontalCenter);
+        }
+    }
+
+    /// <summary>Dark checkbox: owner-drawn box + check glyph + label.
+    /// Replaces CheckBox — the white glyph box can't be themed.</summary>
+    public sealed class DarkToggle : Control
+    {
+        private bool _checked;
+
+        public event EventHandler? CheckedChanged;
+
+        public bool Checked
+        {
+            get => _checked;
+            set
+            {
+                if (_checked == value) return;
+                _checked = value;
+                Invalidate();
+                CheckedChanged?.Invoke(this, EventArgs.Empty);
+            }
+        }
+
+        public DarkToggle()
+        {
+            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer |
+                     ControlStyles.ResizeRedraw | ControlStyles.UserPaint, true);
+            BackColor = Color.Transparent;
+            ForeColor = Theme.Text;
+            Cursor = Cursors.Hand;
+            Height = 22;
+        }
+
+        protected override void OnClick(EventArgs e)
+        {
+            base.OnClick(e);
+            Checked = !Checked;
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            var g = e.Graphics;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            var box = new Rectangle(0, (Height - 14) / 2, 14, 14);
+            using var bgBrush = new SolidBrush(_checked ? Theme.Blue2 : Theme.Bg3);
+            using var path = Widgets.Rounded(box, 3);
+            g.FillPath(bgBrush, path);
+            using var border = new Pen(_checked ? Theme.Blue : Theme.Border2);
+            g.DrawPath(border, path);
+            if (_checked)
+                TextRenderer.DrawText(g, "✓", Font,
+                    new Rectangle(box.X - 1, box.Y - 2, box.Width + 2, box.Height + 2),
+                    Theme.Green, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
+            TextRenderer.DrawText(g, Text, Font,
+                new Rectangle(box.Right + 6, 0, Width - box.Right - 6, Height),
+                Theme.Text, TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
         }
 
         protected override void OnTextChanged(EventArgs e) => Invalidate();

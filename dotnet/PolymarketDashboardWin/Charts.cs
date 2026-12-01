@@ -77,6 +77,7 @@ public sealed class LineChart : Control
             var y = (float)(plot.Bottom - frac * plot.Height);
             g.DrawLine(gridPen, plot.Left, y, plot.Right, y);
             var val = min + frac * (max - min);
+            if (Math.Round(val, _yDecimals) == 0) val = 0; // avoid "-0" ticks
             var text = _yPrefix + val.ToString($"N{_yDecimals}", CultureInfo.InvariantCulture) + _ySuffix;
             var sz = g.MeasureString(text, tickFont);
             g.DrawString(text, tickFont, tickBrush, plot.Left - sz.Width - 2, y - sz.Height / 2);

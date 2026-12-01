@@ -12,13 +12,13 @@ public sealed class StartDialog : Form
     public bool ConsoleFlag;
     public bool Confirmed;
 
-    private readonly RadioButton _rbDotnet;
-    private readonly RadioButton _rbPython;
-    private readonly CheckBox _optVerbose;
-    private readonly CheckBox _optConsole;
+    private readonly Widgets.DarkToggle _rbDotnet = new() { Text = I18n.T("impDotnet") };
+    private readonly Widgets.DarkToggle _rbPython = new() { Text = I18n.T("impPython") };
+    private readonly Widgets.DarkToggle _optVerbose = new() { Text = "--verbose" };
+    private readonly Widgets.DarkToggle _optConsole = new() { Text = "--console" };
     private readonly Panel _liveWarning;
     private readonly Label _riskSummary;
-    private readonly CheckBox _liveConfirm;
+    private readonly Widgets.DarkToggle _liveConfirm = new() { Text = I18n.T("liveConfirm") };
     private readonly Widgets.FlatButton _confirm;
     private readonly JsonElement _config;
 
@@ -37,38 +37,18 @@ public sealed class StartDialog : Form
         KeyDown += (_, e) => { if (e.KeyCode == Keys.Escape) Close(); };
 
         var implLabel = new Label { Text = I18n.T("implLabel"), Location = new Point(Theme.PadM, Theme.PadM), AutoSize = true, ForeColor = Theme.Text2 };
-        _rbPython = new RadioButton
-        {
-            Text = I18n.T("impPython"),
-            Location = new Point(Theme.PadM, implLabel.Bottom + 4),
-            AutoSize = true,
-        };
-        _rbDotnet = new RadioButton
-        {
-            Text = I18n.T("impDotnet"),
-            Location = new Point(_rbPython.Right + Theme.PadL, _rbPython.Top),
-            AutoSize = true,
-            Checked = settings.GetStr("bot-mode", "dotnet") != "python",
-        };
+        _rbDotnet.Location = new Point(_rbPython.Right + Theme.PadL, _rbPython.Top);
+        _rbDotnet.Checked = settings.GetStr("bot-mode", "dotnet") != "python";
         _rbPython.Checked = !_rbDotnet.Checked;
+        // exclusive pair
+        _rbDotnet.CheckedChanged += (_, _) => { if (_rbDotnet.Checked) _rbPython.Checked = false; };
+        _rbPython.CheckedChanged += (_, _) => { if (_rbPython.Checked) _rbDotnet.Checked = false; };
         Theme.Style(_rbPython);
         Theme.Style(_rbDotnet);
 
         var flagsLabel = new Label { Text = I18n.T("flagsLabel"), Location = new Point(Theme.PadM, _rbPython.Bottom + Theme.PadM), AutoSize = true, ForeColor = Theme.Text2 };
-        _optVerbose = new CheckBox
-        {
-            Text = "--verbose",
-            Location = new Point(Theme.PadM, flagsLabel.Bottom + 4),
-            AutoSize = true,
-            Checked = settings.GetBool("bot-verbose", false),
-        };
-        _optConsole = new CheckBox
-        {
-            Text = "--console",
-            Location = new Point(_optVerbose.Right + Theme.PadL, _optVerbose.Top),
-            AutoSize = true,
-            Checked = settings.GetBool("bot-console", false),
-        };
+        _optVerbose.Location = new Point(Theme.PadM, flagsLabel.Bottom + 4);
+        _optConsole.Location = new Point(_optVerbose.Right + Theme.PadL, _optVerbose.Top);
         Theme.Style(_optVerbose);
         Theme.Style(_optConsole);
 
@@ -95,13 +75,7 @@ public sealed class StartDialog : Form
             AutoSize = false,
             Size = new Size(_liveWarning.Width - Theme.PadS * 2, 30),
         };
-        _liveConfirm = new CheckBox
-        {
-            Text = I18n.T("liveConfirm"),
-            Location = new Point(Theme.PadS, _riskSummary.Bottom + 4),
-            AutoSize = true,
-        };
-        Theme.Style(_liveConfirm);
+        _liveConfirm.Location = new Point(Theme.PadS, _riskSummary.Bottom + 4);
         _liveConfirm.CheckedChanged += (_, _) => UpdateConfirmEnabled();
         _liveWarning.Controls.AddRange([warnTitle, _riskSummary, _liveConfirm]);
 

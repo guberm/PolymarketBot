@@ -253,19 +253,19 @@ public sealed class NotificationCenter : IDisposable
             };
             detail.Height = TextRenderer.MeasureText(detail.Text, detail.Font, new Size(300, int.MaxValue)).Height;
 
-            var read = new CheckBox
+            var read = new Widgets.DarkToggle
             {
                 Text = notification.Read ? I18n.T("readNotification") : I18n.T("markRead"),
                 Checked = notification.Read,
-                Enabled = !notification.Read,
                 Font = Theme.UiSmall,
                 ForeColor = Theme.Text3,
-                AutoSize = true,
                 Location = new Point(18, detail.Bottom + 2),
+                Width = 200,
             };
             read.CheckedChanged += (_, _) =>
             {
                 if (read.Checked) _center.MarkRead(_notification.Id);
+                else if (notification.Read) read.Checked = true; // already read — stays read
             };
 
             Controls.Add(title);
