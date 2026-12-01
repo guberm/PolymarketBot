@@ -157,6 +157,11 @@ public sealed class MainForm : Form
             EnableDoubleBuffer(this);
             ClampToScreen();
             Microsoft.Win32.SystemEvents.DisplaySettingsChanged += (_, _) => ClampToScreen();
+            ResizeEnd += (_, _) => ClampToScreen();
+            LocationChanged += (_, _) =>
+            {
+                if (WindowState == FormWindowState.Normal) ClampToScreen();
+            };
             await RefreshAll();
             _refreshTimer.Start();
         };
@@ -1085,6 +1090,7 @@ public sealed class MainForm : Form
             _exitList.Controls.Add(row);
         }
         _exitList.ResumeLayout();
+        _exitList.AutoScrollPosition = new Point(Math.Abs(exitScroll.X), Math.Abs(exitScroll.Y));
     }
 
     private sealed class ExitRow : Panel
@@ -1174,6 +1180,7 @@ public sealed class MainForm : Form
         var attSig = JsonSerializer.Serialize(new { I18n.Lang, items = items.Select(i => new { i.Code, i.Severity, i.Title, i.Detail }) });
         if (attSig == _attentionSig && _attentionList.Controls.Count > 0) return;
         _attentionSig = attSig;
+        var attScroll = _attentionList.AutoScrollPosition;
         _attentionCount.Text = items.Count.ToString();
         _attentionCount.BackColor = items.Any(x => x.Severity == "critical") ? Theme.Red2
             : items.Count > 0 ? Theme.Amber2 : Theme.Green2;
@@ -1197,6 +1204,7 @@ public sealed class MainForm : Form
             _attentionList.Controls.Add(row);
         }
         _attentionList.ResumeLayout();
+        _attentionList.AutoScrollPosition = new Point(Math.Abs(attScroll.X), Math.Abs(attScroll.Y));
     }
 
     private sealed class AttentionRow : Panel
@@ -1277,6 +1285,7 @@ public sealed class MainForm : Form
             rows = visible.Select(r => new { r.Provider, r.Degraded, r.Configured, r.Enabled, r.LastProbability, r.SampleCount, r.Brier, r.Weight }) });
         if (provSig == _providerSig && _providerList.Controls.Count > 0) return;
         _providerSig = provSig;
+        var provScroll = _providerList.AutoScrollPosition;
         _providerList.SuspendLayout();
         _providerList.Controls.Clear();
         foreach (var row in visible)
@@ -1291,7 +1300,7 @@ public sealed class MainForm : Form
             var calibration = row.Brier == null ? samples : $"{samples} · Brier {row.Brier:0.000}";
             var weight = row.Weight == null ? "" : $" · w {row.Weight * 100:0}%";
 
-            var panel = new Panel { Height = 40, Width = _providerList.ClientSize.Width - Theme.PadS * 2, Margin = new Padding(Theme.PadS, 2, Theme.PadS, 2), BackColor = Theme.Bg2 };
+            var panel = new Panel { Height = 40, Width = Math.Max(120, _providerList.ClientSize.Width - SystemInformation.VerticalScrollBarWidth), Margin = new Padding(Theme.PadS, 2, Theme.PadS, 2), BackColor = Theme.Bg2 };
             var name = new Label
             {
                 Text = DashboardModel.ProviderNames.GetValueOrDefault(row.Provider, row.Provider),
@@ -1351,6 +1360,7 @@ public sealed class MainForm : Form
         double Num(string key, double def) => DashboardModel.TryGet(_config, key, out var el) && el.ValueKind == JsonValueKind.Number
             ? el.GetDouble() : def;
         _providerList.ResumeLayout();
+        _providerList.AutoScrollPosition = new Point(Math.Abs(provScroll.X), Math.Abs(provScroll.Y));
     }
 
     // ── charts ─────────────────────────────────────────────────────────
