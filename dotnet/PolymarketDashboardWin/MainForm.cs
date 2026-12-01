@@ -1063,6 +1063,7 @@ public sealed class MainForm : Form
             reasons = sellsAll.GroupBy(t => DashboardModel.Str(t, "exit_reason")).ToDictionary(g => g.Key, g => g.Count()) });
         if (exitSig == _exitSig && _exitList.Controls.Count > 0) return;
         _exitSig = exitSig;
+        var exitScroll = _exitList.AutoScrollPosition;
         _exitList.SuspendLayout();
         _exitList.Controls.Clear();
         var sells = _trades
