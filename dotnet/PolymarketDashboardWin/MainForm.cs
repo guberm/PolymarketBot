@@ -187,10 +187,7 @@ public sealed class MainForm : Form
         return c;
     }
 
-    private void StyleHeaderControl(Control c)
-    {
-        c.Margin = new Padding(Theme.BtnGap, (Theme.HeaderH - Math.Max(c.Height, 26)) / 2 - 2, 0, 0);
-    }
+
 
     private void PositionHeaderRight()
     {
@@ -198,7 +195,7 @@ public sealed class MainForm : Form
         var x = 0;
         foreach (Control c in _headerRight.Controls)
         {
-            c.Location = new Point(x, Theme.PadS);
+            c.Location = new Point(x, 0);
             x += c.Width + Theme.BtnGap;
         }
         _headerRight.Width = x + Theme.PadM;
@@ -504,17 +501,23 @@ public sealed class MainForm : Form
         {
             var left = logCard._titleLabel.Right + Theme.PadS;
             var width = Math.Max(140, logCard.Header.Width - left - Theme.PadS);
+            var narrow = width < 460;
+            logCard.Header.Height = narrow ? 58 : 30; // second control row when narrow
             logControls.SetBounds(left, 0, width, logCard.Header.Height);
-            // narrow header → icon-only buttons so nothing wraps out of the header
-            var full = _autoscroll.Width + logBtns.Sum(b => TextRenderer.MeasureText(fullTexts[logBtns.IndexOf(b)], Theme.Ui).Width + b.Padding.Horizontal + Theme.BtnGap);
-            var compact = _autoscroll.Width + logBtns.Count * 34;
-            var narrow = width < full - Theme.PadM;
             for (var i = 0; i < logBtns.Count; i++)
             {
-                var want = narrow ? icons[i] : fullTexts[i];
-                if (logBtns[i].Text != want) { logBtns[i].Text = want; logBtns[i].MinimumSize = new Size(narrow ? 30 : 64, Theme.ControlH); }
+                if (narrow)
+                {
+                    logBtns[i].AutoSize = false;
+                    logBtns[i].Size = new Size(34, 26);
+                    logBtns[i].Text = icons[i];
+                }
+                else if (logBtns[i].Text != fullTexts[i])
+                {
+                    logBtns[i].AutoSize = true;
+                    logBtns[i].Text = fullTexts[i];
+                }
             }
-            _ = compact;
         }
         logCard.Header.Resize += (_, _) => LayoutLogControls();
         LayoutLogControls();
@@ -574,7 +577,8 @@ public sealed class MainForm : Form
         void Layout()
         {
             count.Location = new Point(card._titleLabel.Right + Theme.PadS, Theme.PadXs + 3);
-            trailing.Location = new Point(card.Header.Width - trailing.Width - Theme.PadM, Theme.PadXs + 1);
+            trailing.Location = new Point(card.Header.Width - trailing.Width - Theme.PadM,
+                Math.Max(0, (card.Header.Height - trailing.Height) / 2));
         }
         card.Header.Resize += (_, _) => Layout();
         count.TextChanged += (_, _) => Layout();
@@ -785,6 +789,7 @@ public sealed class MainForm : Form
             };
             _catFilters.Controls.Add(pill);
         }
+        _catFilters.Height = 24;
         _catFilters.Width = _catFilters.Controls.OfType<Control>().Sum(c => c.Width + c.Margin.Horizontal);
     }
 
@@ -1010,9 +1015,20 @@ public sealed class MainForm : Form
             Controls.AddRange([label, countLabel, pctLabel]);
             Resize += (_, _) =>
             {
-                // keep count/pct inside even at very narrow widths
-                countLabel.Left = Math.Min(104, Math.Max(label.Right + 2, Width - 60));
-                pctLabel.Left = Math.Min(134, countLabel.Right + 4);
+                if (Width < 175)
+                {
+                    // compact: "n (pct%)" in one label, no bar — nothing can overflow
+                    countLabel.Text = $"{count} ({pct * 100:0}%)";
+                    countLabel.Location = new Point(Math.Min(Width - countLabel.Width - 2, label.Right + 2), 0);
+                    pctLabel.Visible = false;
+                }
+                else
+                {
+                    countLabel.Text = count.ToString();
+                    countLabel.Location = new Point(104, 0);
+                    pctLabel.Visible = true;
+                    pctLabel.Location = new Point(134, 0);
+                }
                 Invalidate();
             };
             Paint += (_, e) =>

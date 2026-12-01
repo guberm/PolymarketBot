@@ -107,6 +107,18 @@ public static class Widgets
 
         public void SetTitle(string text) { _titleLabel.Text = text; }
 
+        protected override void OnResize(EventArgs eventargs)
+        {
+            base.OnResize(eventargs);
+            // keep room for header widgets: cap the title with ellipsis
+            if (_titleLabel.Right > Width - 56 && Width > 80)
+            {
+                _titleLabel.AutoSize = false;
+                _titleLabel.SetBounds(Theme.PadM, 4, Width - Theme.PadM - 56, 20);
+                _titleLabel.AutoEllipsis = true;
+            }
+        }
+
         protected override void OnPaintBackground(PaintEventArgs e) { /* double buffer via OnPaint */ }
 
         protected override void OnPaint(PaintEventArgs e)
@@ -169,6 +181,7 @@ public static class Widgets
             _value.ForeColor = color;
             _sub.Text = sub;
             _bar.BackColor = barColor;
+            _bar.Height = 4;
             _bar.Width = (int)Math.Clamp(barFrac * (_barWrap.Width), 0, _barWrap.Width);
         }
 
