@@ -325,6 +325,15 @@ public sealed class ConfigDialog : Form
             {
                 if (!ReferenceEquals(Schema.FirstOrDefault(s => s.Fields.Contains(def)), section)) continue;
                 group.Width = groupWidth;
+                foreach (Control child in group.Controls)
+                {
+                    var anchorRight = (child.Anchor & AnchorStyles.Right) != 0;
+                    var anchorLeft = (child.Anchor & AnchorStyles.Left) != 0;
+                    if (anchorRight && !anchorLeft)
+                        child.Left = group.Width - child.Width - Theme.PadS;
+                    else if (anchorRight && anchorLeft && child.Width > 0)
+                        child.Width = group.Width - child.Left - Theme.PadS;
+                }
                 if (colIdx == cols) { colIdx = 0; rowStartY = y; rowH = 0; }
                 group.Location = new Point(colIdx * (groupWidth + Theme.CardGap), rowStartY);
                 rowH = Math.Max(rowH, group.Height);

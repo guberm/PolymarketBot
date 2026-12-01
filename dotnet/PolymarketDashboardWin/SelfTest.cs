@@ -109,7 +109,7 @@ public static class SelfTest
                     "plain fallback line\n";
         var (entries, remaining) = DashboardModel.ParseProcessLogChunk("", chunk);
         Check("parse: json entry", entries[0].Message == "hello" && entries[0].Level == "INFO");
-        Check("parse: console entry", entries[1].Level == "INFORMATION" && entries[1].Message == "console line");
+        Check($"parse: console entry [got: {entries[1].Level}|{entries[1].Message}]", entries[1].Level == "INFORMATION" && entries[1].Message == "console line");
         Check("parse: fallback entry", entries[2].Level == "INFO" && entries[2].Message == "plain fallback line");
         Check("parse: remaining buffer", remaining == "");
         Check("parse: no trailing newline buffered", DashboardModel.ParseProcessLogChunk("", "partial").Remaining == "partial");
@@ -152,7 +152,7 @@ public static class SelfTest
         // ── calibrationWeights ─────────────────────────────────────────
         var calCfg = Config("""
             {"calibration_weighting_enabled":true,"calibration_min_samples":5,
-             "calibration_shrinkage":0.25,"calibration_max_provider_weight":0.5}
+             "calibration_shrinkage":0.25,"calibration_max_provider_weight":0.9}
             """);
         var stats = new Dictionary<string, (int, double)>
         {
