@@ -1164,6 +1164,8 @@ public sealed class MainForm : Form
         }
 
         private void OnParentResize(object? sender, EventArgs e) => Stretch();
+    }
+
         _exitList.ResumeLayout();
     }
 
@@ -1196,6 +1198,9 @@ public sealed class MainForm : Form
             var row = new AttentionRow(item, color) { Margin = new Padding(Theme.PadS, 0, Theme.PadS, Theme.PadS) };
             _attentionList.Controls.Add(row);
         }
+    }
+
+        _attentionList.ResumeLayout();
     }
 
     private sealed class AttentionRow : Panel
@@ -1264,7 +1269,6 @@ public sealed class MainForm : Form
         }
 
         private void OnParentResize(object? sender, EventArgs e) => Stretch();
-        _attentionList.ResumeLayout();
     }
 
     // ── provider health ────────────────────────────────────────────────
