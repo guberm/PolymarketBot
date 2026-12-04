@@ -316,7 +316,7 @@ public sealed class MainForm : Form
             Dock = DockStyle.Fill,
             Orientation = Orientation.Horizontal,
             SplitterWidth = Theme.Splitter,
-            FixedPanel = FixedPanel.Panel1,
+            FixedPanel = FixedPanel.None,
             BackColor = Theme.Bg,
         };
 
@@ -394,7 +394,7 @@ public sealed class MainForm : Form
         // persistence: fractions, not pixels — pixel distances restored into a smaller window
         // pushed the history card past the bottom edge
         left.SplitterMoving += (_, _) => _draggingSplitter = true;
-        left.SplitterMoved += (_, _) => { _draggingSplitter = false; SaveFraction("panel-positions-frac", left.SplitterDistance, left.Height); Remember(left); };
+        left.SplitterMoved += (_, _) => { _draggingSplitter = false; _settings.Set("panel-positions-h", JsonSerializer.SerializeToNode(left.SplitterDistance)); _settings.Save(); Remember(left); };
         bottom.SplitterMoving += (_, _) => _draggingSplitter = true;
         bottom.SplitterMoved += (_, _) => { _draggingSplitter = false; SaveFraction("panel-charts-frac", bottom.SplitterDistance, bottom.Height); Remember(bottom); };
         histTrades.SplitterMoving += (_, _) => _draggingSplitter = true;
@@ -448,7 +448,8 @@ public sealed class MainForm : Form
             }
             else
             {
-                Place("panel-positions-frac", left, 0.34, 200, 420);
+                var positionsPx = _settings.GetInt("panel-positions-h", 0);
+                if (positionsPx >= 160) left.SplitterDistance = Math.Clamp(positionsPx, 200, Math.Max(200, left.Height - 420));
                 Place("panel-charts-frac", bottom, 0.52, 200, 300);
                 Place("panel-history-frac", histTrades, 0.45, 150, 190);
                 Place("panel-chart-left-frac", chartsRow, 0.55, 150, 170);
