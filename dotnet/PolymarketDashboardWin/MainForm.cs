@@ -267,18 +267,10 @@ public sealed class MainForm : Form
         }
         stats.RowStyles.Clear();
         stats.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-        void FitCards()
-        {
-            var total = stats.ClientSize.Width - Theme.PadM * 2;
-            if (total <= 0 || _cards[0] is null) return;
-            var width = Math.Max(120, (total - Theme.CardGap * 5) / 6);
-            for (var i = 0; i < 6; i++)
-            {
-                _cards[i].Margin = new Padding(0, 0, i < 5 ? Theme.CardGap : 0, Theme.CardGap);
-                _cards[i].Width = width;
-            }
-        }
-        stats.SizeChanged += (_, _) => FitCards();
+        // every card gets the same margin, so all six cells are exactly the same width; the
+        // table already splits 100%/6, and setting explicit widths widened the last one
+        for (var i = 0; i < 6; i++)
+            _cards[i].Margin = new Padding(0, 0, Theme.CardGap, Theme.CardGap);
         _statsPanel = stats;
         _restyle.Add(() => stats.BackColor = Theme.Bg);
     }
@@ -603,7 +595,25 @@ public sealed class MainForm : Form
             }
             if (liveRows.Count == 0) continue;
 
+            // A card alone in a row still lands in its own column, so the stack alternated
+            // between x=0 and x=<column gap> — the ragged left edge. If no row has two live
+            // cards, collapse the host to a single column.
+            var perRow = host.Controls.Cast<Control>()
+                .Where(c => c.Visible)
+                .Select(c => host.GetPositionFromControl(c).Row)
+                .GroupBy(r => r)
+                .Select(g => g.Count())
+                .DefaultIfEmpty(1).Max();
+            var columns = perRow > 1 ? host.ColumnCount : 1;
+
             host.SuspendLayout();
+            if (host.ColumnCount != columns)
+            {
+                foreach (Control child in host.Controls) host.SetColumnSpan(child, 1);
+                host.ColumnCount = columns;
+                host.ColumnStyles.Clear();
+                for (var c = 0; c < columns; c++) host.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
+            }
             while (host.RowStyles.Count < host.RowCount) host.RowStyles.Add(new RowStyle(SizeType.Percent, 100f));
             while (host.ColumnStyles.Count < host.ColumnCount) host.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
             // stacked cards get heights by content weight, otherwise a one-line alert card
