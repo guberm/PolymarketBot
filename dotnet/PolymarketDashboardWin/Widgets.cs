@@ -194,9 +194,12 @@ public static class Widgets
             var subH = _sub.Font.Height + 2;
             var barY = Height - Theme.PadS - 4;
             var subY = barY - subH;
-            var valueY = Math.Max(pad + titleH + 2, subY - valueH);
+            var top = pad + titleH + 2;
+            // the value may not be taller than the space left above the sub-line, or the two
+            // labels overlap and the digits look cut
+            var valueHeight = Math.Max(14, Math.Min(valueH, subY - top - 2));
             _title.SetBounds(pad, 2, Width - pad * 2, titleH);
-            _value.SetBounds(pad, valueY, Width - pad * 2, Math.Max(valueH, subY - valueY - 2));
+            _value.SetBounds(pad, subY - valueHeight - 2, Width - pad * 2, valueHeight);
             _sub.SetBounds(pad, subY, Width - pad * 2, subH);
             _barWrap.SetBounds(pad, barY, Width - pad * 2, 4);
         }
