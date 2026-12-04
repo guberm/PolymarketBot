@@ -10,6 +10,7 @@ internal static class LayoutReport
 {
     public static int Run(string outPath, int width, int height)
     {
+        MainForm.SkipAutoClamp = true;
         var form = new MainForm();
         form.Show();
         form.MinimumSize = Size.Empty;

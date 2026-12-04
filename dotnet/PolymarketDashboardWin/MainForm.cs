@@ -485,7 +485,7 @@ public sealed class MainForm : Form
             _tradesGrid.Columns[col].ValueType = type;
             _tradesGrid.Columns[col].SortMode = DataGridViewColumnSortMode.Automatic;
             _tradesGrid.Columns[col].FillWeight = weight;
-            _tradesGrid.Columns[col].MinimumWidth = 40;
+            _tradesGrid.Columns[col].MinimumWidth = 30;
         }
         _tradesGrid.AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill;
         _tradesGrid.ScrollBars = ScrollBars.None;
@@ -541,7 +541,7 @@ public sealed class MainForm : Form
         upper.Controls.Add(providersCard, 1, 0);
 
         var riskCard = new Widgets.Card(I18n.T("riskLimits")) { Dock = DockStyle.Fill, Margin = new Padding(0, 0, Theme.CardGap, 0) };
-        var riskGrid = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, BackColor = Theme.Bg2, AutoScroll = true };
+        var riskGrid = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, BackColor = Theme.Bg2, AutoScroll = false };
         for (var i = 0; i < 8; i++)
         {
             var meter = new Widgets.RiskMeter { Dock = DockStyle.Top, Height = 34, Margin = new Padding(Theme.PadS, 2, Theme.PadS, 2) };
@@ -648,7 +648,7 @@ public sealed class MainForm : Form
             col.Width = width;
             // fill the pane instead of overflowing it: the 13 columns are wider than the card at 1536px
             col.FillWeight = width;
-            col.MinimumWidth = 44;
+            col.MinimumWidth = 30;
             col.DefaultCellStyle.Alignment = type == typeof(string)
                 ? DataGridViewContentAlignment.MiddleLeft
                 : DataGridViewContentAlignment.MiddleRight;
@@ -794,8 +794,12 @@ public sealed class MainForm : Form
         catch { /* diagnostics is best-effort */ }
     }
 
+    /// <summary>Audit modes set this so a small session-0 desktop does not resize the form.</summary>
+    internal static bool SkipAutoClamp;
+
     private void ClampToScreen()
     {
+        if (SkipAutoClamp) return;
         var wa = Screen.FromControl(this).WorkingArea;
         if (wa.Width < MinimumSize.Width) MinimumSize = new Size(wa.Width, MinimumSize.Height);
         if (wa.Height < MinimumSize.Height) MinimumSize = new Size(MinimumSize.Width, wa.Height);
@@ -1114,6 +1118,15 @@ public sealed class MainForm : Form
             (I18n.T("riskFreeCash"), portVal > 0 ? bankroll / portVal : 0, null, $"{I18n.FmtUsd(bankroll)} / {I18n.FmtUsd(portVal)}"),
             (I18n.T("riskPositions"), posCount / (double)maxPositions, null, $"{posCount} / {maxPositions}"),
         };
+
+        // 8 rows at a fixed 34px needed 304px inside a ~265px card, which produced a scrollbar
+        // and pushed the last row out of the card — share the height that actually exists
+        var riskBody = _riskMeters.Count > 0 ? _riskMeters[0].Parent?.ClientSize.Height ?? 0 : 0;
+        if (riskBody > 0 && _riskMeters.Count > 0)
+        {
+            var rowHeight = Math.Clamp(riskBody / _riskMeters.Count - 4, 20, 34);
+            foreach (var meter in _riskMeters) meter.Height = rowHeight;
+        }
 
         for (var i = 0; i < meters.Length && i < _riskMeters.Count; i++)
         {
