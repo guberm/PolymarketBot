@@ -60,9 +60,11 @@ public sealed class TileLayoutDialog : Form
         FormClosed += (_, _) =>
         {
             if (DialogResult != DialogResult.OK) return;
+            // CheckedItems can lag behind SetItemChecked until the handle pumps messages,
+            // so read the per-index state instead
             var hiddenNow = new List<string>();
-            foreach (var item in _list.Items.OfType<TileItem>())
-                if (!_list.CheckedItems.Contains(item)) hiddenNow.Add(item.Key);
+            for (var i = 0; i < _list.Items.Count; i++)
+                if (!_list.GetItemChecked(i) && _list.Items[i] is TileItem tile) hiddenNow.Add(tile.Key);
             HiddenKeys = hiddenNow;
         };
     }
