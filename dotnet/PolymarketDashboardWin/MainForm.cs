@@ -681,13 +681,15 @@ public sealed class MainForm : Form
             if (visible.Count == 0 || available <= 0) return;
             var others = visible.Skip(1).ToList();
             if (others.Count == 0) return;
-            // market gets ~42%, the numeric columns share the rest — a fixed 140px slice left
-            // each number column ~16px wide, which is what produced "$…" in every cell
-            var marketWidth = (int)Math.Round(available * 0.42);
-            var rest = available - marketWidth;
-            visible[0].Width = Math.Max(120, marketWidth);
-            var each = Math.Max(34, rest / others.Count);
-            foreach (var column in others) column.Width = each;
+            // each column gets at least room for its own header text, the market column takes the rest
+            var headerFont = _positionsGrid.ColumnHeadersDefaultCellStyle.Font ?? _positionsGrid.Font;
+            var needed = others.Sum(col => TextRenderer.MeasureText(col.HeaderText, headerFont).Width + 10);
+            var marketWidth = Math.Max(120, available - needed);
+            visible[0].Width = marketWidth;
+            var spare = Math.Max(0, available - marketWidth - needed);
+            var each = others.Count > 0 ? spare / others.Count : 0;
+            foreach (var column in others)
+                column.Width = Math.Max(34, TextRenderer.MeasureText(column.HeaderText, headerFont).Width + 10 + each);
         }
         _positionsGrid.SizeChanged += (_, _) => FitPositionColumns();
         FitPositionColumns();
