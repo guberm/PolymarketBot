@@ -858,11 +858,9 @@ public sealed class MainForm : Form
     // The bot writes portfolio/trades/logs continuously, so FileChanged fires many times a
     // second; each refresh re-reads and repaints everything. Coalesce bursts into one render.
     private readonly System.Windows.Forms.Timer _refreshDebounce = new() { Interval = 400 };
-    private bool _refreshRunning;
 
     private void SafeRefresh()
     {
-        if (_refreshRunning) return;
         _refreshDebounce.Stop();
         _refreshDebounce.Start();
     }
