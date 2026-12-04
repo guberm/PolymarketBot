@@ -266,11 +266,12 @@ public static class Widgets
             // otherwise "68.1% / 100%" is elided to "68.1% /" at narrow widths
             // text on top, bar underneath: in a 20px row the bar was drawn straight across
             // the labels, which reads as struck-through text
-            var textHeight = Math.Max(10, Height - 8);
+            // one text line + a 3px bar needs ~20px; below that the bar crossed the text
+            var textHeight = Math.Max(9, Height - 7);
             var valueWidth = Math.Min(Width, Math.Max(56, TextRenderer.MeasureText(_val.Text, _val.Font).Width + 6));
             _label.SetBounds(0, 0, Math.Max(40, Width - valueWidth), textHeight);
             _val.SetBounds(Math.Max(40, Width - valueWidth), 0, valueWidth, textHeight);
-            _track.SetBounds(0, Height - 5, Width, 4);
+            _track.SetBounds(0, Height - 4, Width, 3);
         }
 
         public void Set(string label, string val, Color valColor, double frac, bool hasLimit)

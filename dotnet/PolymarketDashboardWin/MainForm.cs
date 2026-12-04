@@ -267,6 +267,18 @@ public sealed class MainForm : Form
         }
         stats.RowStyles.Clear();
         stats.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        void FitCards()
+        {
+            var total = stats.ClientSize.Width - Theme.PadM * 2;
+            if (total <= 0 || _cards[0] is null) return;
+            var width = Math.Max(120, (total - Theme.CardGap * 5) / 6);
+            for (var i = 0; i < 6; i++)
+            {
+                _cards[i].Margin = new Padding(0, 0, i < 5 ? Theme.CardGap : 0, Theme.CardGap);
+                _cards[i].Width = width;
+            }
+        }
+        stats.SizeChanged += (_, _) => FitCards();
         _statsPanel = stats;
         _restyle.Add(() => stats.BackColor = Theme.Bg);
     }
@@ -773,10 +785,10 @@ public sealed class MainForm : Form
 
         var riskCard = new Widgets.Card(I18n.T("riskLimits")) { Dock = DockStyle.Fill, Margin = new Padding(0, 0, Theme.CardGap, 0) };
         RegisterTile("risk", riskCard);
-        var riskGrid = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 8, BackColor = Theme.Bg2, AutoScroll = false };
+        var riskGrid = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 8, BackColor = Theme.Bg2, AutoScroll = true };
         for (var i = 0; i < 8; i++)
         {
-            var meter = new Widgets.RiskMeter { Dock = DockStyle.Fill, Height = 34, Margin = new Padding(Theme.PadS, 2, Theme.PadS, 2) };
+            var meter = new Widgets.RiskMeter { Dock = DockStyle.Fill, Height = 34, MinimumSize = new Size(0, 26), Margin = new Padding(Theme.PadS, 2, Theme.PadS, 2) };
             _riskMeters.Add(meter);
             riskGrid.RowStyles.Add(new RowStyle(SizeType.Percent, 100f / 8));
             riskGrid.Controls.Add(meter, 0, i);
