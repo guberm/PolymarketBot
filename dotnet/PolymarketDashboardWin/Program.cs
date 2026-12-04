@@ -74,6 +74,7 @@ internal static class Program
         {
             LogCrash(name, ex);
             Console.WriteLine($"{name} failed: {ex.Message}");
+            Console.WriteLine(ex.StackTrace);
             return 3;
         }
     }
