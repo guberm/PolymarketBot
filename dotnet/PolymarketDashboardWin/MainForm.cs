@@ -507,9 +507,26 @@ public sealed class MainForm : Form
                 $"cards={( _cards[0] is null ? "-" : $"{_cards[0].Width}x{_cards[0].Height} at {_cards[0].Left},{_cards[0].Top}")}",
                 $"_statsPanel={( _statsPanel is null ? "-" : $"{_statsPanel.Width}x{_statsPanel.Height} at {_statsPanel.Left},{_statsPanel.Top}")}",
             };
-            foreach (var index in new[] { 0, 1, 5 })
-                if (index < _cards.Length && _cards[index] is { } card)
+            for (var index = 0; index < _cards.Length; index++)
+                if (_cards[index] is { } card)
                     lines.Add($"card[{index}]={card.Width}x{card.Height} at {card.Left},{card.Top} visible={card.Visible}");
+            foreach (var pair in _tiles)
+            {
+                var card = pair.Value;
+                lines.Add($"tile[{pair.Key}]={card.Width}x{card.Height} at {card.Left},{card.Top} left={card.Left} visible={card.Visible}");
+            }
+            var splits = new List<string>();
+            void Walk(Control parent)
+            {
+                foreach (Control child in parent.Controls)
+                {
+                    if (child is SplitContainer sc)
+                        splits.Add($"{sc.Orientation}:{sc.Width}x{sc.Height} split={sc.SplitterDistance}");
+                    Walk(child);
+                }
+            }
+            Walk(this);
+            lines.Add("splitters=" + string.Join(" | ", splits));
             if (_mainSplit is { } main)
                 lines.Add($"mainSplit={main.Width}x{main.Height} split={main.SplitterDistance}");
             File.WriteAllLines(Path.Combine(_store.DataDir, "ui-diag.txt"), lines);

@@ -17,6 +17,10 @@ internal static class LayoutReport
         // SetBounds alone was clamped (the audit rendered at the session-0 screen size);
         // setting ClientSize directly gives the requested content size
         form.ClientSize = new Size(width, height);
+        // docked children kept the pre-clamp width until the layout was forced
+        form.PerformLayout();
+        Application.DoEvents();
+        form.PerformLayout();
         var deadline = DateTime.UtcNow.AddMilliseconds(1200);
         while (DateTime.UtcNow < deadline) Application.DoEvents();
 
