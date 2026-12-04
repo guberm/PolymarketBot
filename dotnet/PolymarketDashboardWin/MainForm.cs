@@ -408,9 +408,9 @@ public sealed class MainForm : Form
                 split.SplitterDistance = Math.Clamp(target, min, span - tail);
             }
 
-            Apply("panel-positions-frac", left, 0.34, 140, 200);
+            Apply("panel-positions-frac", left, 0.30, 140, 240);
             Apply("panel-charts-frac", bottom, 0.55, 140, 140);
-            Apply("panel-history-frac", histTrades, 0.45, 110, 80);
+            Apply("panel-history-frac", histTrades, 0.50, 120, 70);
             var chartFrac = _settings.GetDouble("panel-chart-left-frac", 0.55);
             if (chartsRow.Width > 460)
                 chartsRow.SplitterDistance = Math.Clamp((int)Math.Round(chartsRow.Width * chartFrac), 220, chartsRow.Width - 226);
@@ -689,7 +689,11 @@ public sealed class MainForm : Form
             var spare = Math.Max(0, available - marketWidth - needed);
             var each = others.Count > 0 ? spare / others.Count : 0;
             foreach (var column in others)
-                column.Width = Math.Max(34, TextRenderer.MeasureText(column.HeaderText, headerFont).Width + 10 + each);
+            {
+                // money columns must fit "-$29.25"; header width alone leaves them at "+…"
+                var minWidth = column.HeaderText.Contains('$') ? 62 : 34;
+                column.Width = Math.Max(minWidth, TextRenderer.MeasureText(column.HeaderText, headerFont).Width + 10 + each);
+            }
         }
         _positionsGrid.SizeChanged += (_, _) => FitPositionColumns();
         FitPositionColumns();
