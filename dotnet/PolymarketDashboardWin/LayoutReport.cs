@@ -69,8 +69,15 @@ internal static class LayoutReport
         // refresh cost: file-watcher bursts and the 8s timer both go through RefreshAll
         var sw = new System.Diagnostics.Stopwatch();
         var runs = 5;
+        // clear the render signature so every run does the full work, not the early-out
+        var sigField = typeof(MainForm).GetField("_lastRenderSig",
+            System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
         sw.Start();
-        for (var i = 0; i < runs; i++) form.RefreshAll().GetAwaiter().GetResult();
+        for (var i = 0; i < runs; i++)
+        {
+            sigField?.SetValue(form, null);
+            form.RefreshAll().GetAwaiter().GetResult();
+        }
         sw.Stop();
         sb.AppendLine($"refresh_ms_avg={sw.ElapsedMilliseconds / (double)runs:F1} over {runs} runs");
         sb.Insert(0, $"problems={problems}\n");
