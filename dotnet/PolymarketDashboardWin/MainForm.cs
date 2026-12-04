@@ -366,22 +366,41 @@ public sealed class MainForm : Form
 
         parentPanel.Controls.Add(left);
 
-        // persistence keys mirror the Electron resizers
-        left.SplitterMoved += (_, _) => _settings.Set("panel-positions-h", JsonSerializer.SerializeToNode((int)left.SplitterDistance));
-        bottom.SplitterMoved += (_, _) => _settings.Set("panel-charts-h", JsonSerializer.SerializeToNode((int)bottom.SplitterDistance));
-        histTrades.SplitterMoved += (_, _) => _settings.Set("panel-history-h", JsonSerializer.SerializeToNode((int)histTrades.SplitterDistance));
-        chartsRow.SplitterMoved += (_, _) => _settings.Set("panel-chart-left-w", JsonSerializer.SerializeToNode((int)chartsRow.SplitterDistance));
-        Load += (_, _) =>
+        // persistence: fractions, not pixels — pixel distances restored into a smaller window
+        // pushed the history card past the bottom edge
+        left.SplitterMoved += (_, _) => SaveFraction("panel-positions-frac", left.SplitterDistance, left.Height);
+        bottom.SplitterMoved += (_, _) => SaveFraction("panel-charts-frac", bottom.SplitterDistance, bottom.Height);
+        histTrades.SplitterMoved += (_, _) => SaveFraction("panel-history-frac", histTrades.SplitterDistance, histTrades.Height);
+        chartsRow.SplitterMoved += (_, _) => SaveFraction("panel-chart-left-frac", chartsRow.SplitterDistance, chartsRow.Width);
+        Load += (_, _) => ApplyPanelFractions();
+        Resize += (_, _) => ApplyPanelFractions();
+
+        void SaveFraction(string key, int distance, int total)
         {
-            var posH = _settings.GetInt("panel-positions-h", 0);
-            if (posH >= 100) left.SplitterDistance = Math.Min(posH, left.Height - 120);
-            var chartsH = _settings.GetInt("panel-charts-h", 0);
-            if (chartsH >= 120) bottom.SplitterDistance = Math.Min(chartsH, bottom.Height - 120);
-            var histH = _settings.GetInt("panel-history-h", 0);
-            if (histH >= 110) histTrades.SplitterDistance = Math.Max(80, Math.Min(histH, histTrades.Height - 110));
-            var chartW = _settings.GetInt("panel-chart-left-w", 0);
-            if (chartW >= 220) chartsRow.SplitterDistance = Math.Min(chartW, chartsRow.Width - 226);
-        };
+            if (total <= 0) return;
+            _settings.Set(key, JsonSerializer.SerializeToNode(Math.Round(distance / (double)total, 4)));
+        }
+
+        void ApplyPanelFractions()
+        {
+            void Apply(string key, SplitContainer split, double def, int min, int tail)
+            {
+                var frac = _settings.GetStr(key) is { } raw && double.TryParse(raw, System.Globalization.NumberStyles.Float,
+                    System.Globalization.CultureInfo.InvariantCulture, out var parsed) ? parsed : def;
+                var span = split.Height;
+                if (span < min + tail) return;
+                var target = (int)Math.Round(span * frac);
+                split.SplitterDistance = Math.Clamp(target, min, span - tail);
+            }
+
+            Apply("panel-positions-frac", left, 0.34, 140, 200);
+            Apply("panel-charts-frac", bottom, 0.55, 140, 140);
+            Apply("panel-history-frac", histTrades, 0.55, 90, 90);
+            var chartFrac = _settings.GetStr("panel-chart-left-frac") is { } cw && double.TryParse(cw,
+                System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var cf) ? cf : 0.55;
+            if (chartsRow.Width > 460)
+                chartsRow.SplitterDistance = Math.Clamp((int)Math.Round(chartsRow.Width * chartFrac), 220, chartsRow.Width - 226);
+        }
     }
 
     private void BuildHistoryTabs(Widgets.Card card)
@@ -455,19 +474,22 @@ public sealed class MainForm : Form
         _tradesGrid.Dock = DockStyle.Fill;
         var cols = new[]
         {
-            (I18n.T("colTime"), typeof(string)), (I18n.T("colAction"), typeof(string)),
-            (I18n.T("colSide"), typeof(string)), (I18n.T("colMarket"), typeof(string)),
-            (I18n.T("colPrice"), typeof(double)), (I18n.T("colSize"), typeof(double)),
-            (I18n.T("colShares"), typeof(double)), (I18n.T("colEdge"), typeof(double)),
-            (I18n.T("colKelly"), typeof(double)), (I18n.T("colExit"), typeof(string)),
-            (I18n.T("colPaper"), typeof(string)),
+            (I18n.T("colTime"), typeof(string), 74), (I18n.T("colAction"), typeof(string), 54),
+            (I18n.T("colSide"), typeof(string), 44), (I18n.T("colMarket"), typeof(string), 190),
+            (I18n.T("colPrice"), typeof(double), 54), (I18n.T("colSize"), typeof(double), 54),
+            (I18n.T("colKelly"), typeof(double), 48), (I18n.T("colExit"), typeof(string), 66),
         };
-        foreach (var (name, type) in cols)
+        foreach (var (name, type, weight) in cols)
         {
             var col = _tradesGrid.Columns.Add(name, name);
             _tradesGrid.Columns[col].ValueType = type;
             _tradesGrid.Columns[col].SortMode = DataGridViewColumnSortMode.Automatic;
+            _tradesGrid.Columns[col].FillWeight = weight;
+            _tradesGrid.Columns[col].MinimumWidth = 40;
         }
+        _tradesGrid.AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill;
+        _tradesGrid.ScrollBars = ScrollBars.None;
+        _tradesGrid.RowTemplate.Height = 24;
         StyleGrid(_tradesGrid);
         card.Body.Controls.Add(_tradesGrid);
     }
@@ -606,15 +628,16 @@ public sealed class MainForm : Form
         card.Header.Controls.Add(_catFilters);
         PositionHeaderRow(card, _positionsCount, _catFilters);
 
+        // 9 columns instead of 13: the full set needs ~1130px and the pane has ~540, which is what
+        // produced the horizontal scrollbar and elided cells. Fair/cost/category/age live in the
+        // position details dialog.
         var cols = new[]
         {
-            (I18n.T("colMarket"), typeof(string), 260), (I18n.T("colSide"), typeof(string), 56),
-            (I18n.T("colEntry"), typeof(double), 70), (I18n.T("colCurrent"), typeof(double), 78),
-            (I18n.T("colFair"), typeof(double), 74), (I18n.T("colShares"), typeof(double), 66),
-            (I18n.T("colCost"), typeof(double), 70), (I18n.T("colValue"), typeof(double), 92),
-            (I18n.T("colPnlUsd"), typeof(double), 74), (I18n.T("colPnlPct"), typeof(double), 70),
-            (I18n.T("colEdge"), typeof(double), 70), (I18n.T("colCategory"), typeof(string), 90),
-            (I18n.T("colAge"), typeof(string), 60),
+            (I18n.T("colMarket"), typeof(string), 240), (I18n.T("colSide"), typeof(string), 46),
+            (I18n.T("colEntry"), typeof(double), 56), (I18n.T("colCurrent"), typeof(double), 64),
+            (I18n.T("colShares"), typeof(double), 56), (I18n.T("colValue"), typeof(double), 70),
+            (I18n.T("colPnlUsd"), typeof(double), 64), (I18n.T("colPnlPct"), typeof(double), 58),
+            (I18n.T("colEdge"), typeof(double), 54),
         };
         foreach (var (name, type, width) in cols)
         {
@@ -632,6 +655,8 @@ public sealed class MainForm : Form
         }
         _positionsGrid.CellClick += PositionsGrid_CellClick;
         _positionsGrid.AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill;
+        _positionsGrid.ScrollBars = ScrollBars.None;
+        _positionsGrid.RowTemplate.Height = 24;
         StyleGrid(_positionsGrid);
 
         card.Body.Controls.Add(_positionsGrid);
@@ -975,28 +1000,21 @@ public sealed class MainForm : Form
             var pnl = DashboardModel.Num(p, "unrealized_pnl");
             var pnlPct = entry > 0 ? (current - entry) / entry : 0;
             double? edge = fair is > 0 ? (side == "YES" ? fair.Value - current : 1 - fair.Value - current) : null;
-            var cat = DashboardModel.Str(p, "category") is { Length: > 0 } c ? c : "other";
-            var age = DashboardModel.TryGet(p, "opened_at", out var oa) && oa.ValueKind == JsonValueKind.Number
-                ? I18n.FmtAge(oa.GetDouble()) : "—";
 
             var row = _positionsGrid.Rows.Add(
-                Truncate(DashboardModel.Str(p, "question"), 40),
+                DashboardModel.Str(p, "question"),
                 side,
-                entry.ToString("0.0000", CultureInfo.CurrentCulture),
-                current.ToString("0.0000", CultureInfo.CurrentCulture),
-                fair is > 0 ? fair.Value.ToString("0.000", CultureInfo.CurrentCulture) : "—",
+                entry.ToString("0.00", CultureInfo.CurrentCulture),
+                current.ToString("0.00", CultureInfo.CurrentCulture),
                 shares.ToString("0.00", CultureInfo.CurrentCulture),
-                I18n.FmtUsd(cost), I18n.FmtUsd(curVal),
+                I18n.FmtUsd(curVal),
                 I18n.FmtSignedUsd(pnl), I18n.FmtPct2(pnlPct),
-                edge == null ? "—" : $"{edge.Value * 100:0.0}%",
-                cat, age);
+                edge == null ? "—" : $"{edge.Value * 100:0.0}%");
             var cells = _positionsGrid.Rows[row].Cells;
             cells[1].Style.ForeColor = side == "YES" ? Theme.Green : Theme.Blue;
-            cells[8].Style.ForeColor = pnl > 0 ? Theme.Green : pnl < 0 ? Theme.Red : Theme.Text;
-            cells[9].Style.ForeColor = pnlPct > 0 ? Theme.Green : pnlPct < 0 ? Theme.Red : Theme.Text;
-            cells[10].Style.ForeColor = edge == null ? Theme.Text3 : edge >= 0 ? Theme.Green : Theme.Red;
-            if (edge == null) cells[10].Style.ForeColor = Theme.Text3;
-            cells[12].Style.ForeColor = Theme.Text3;
+            cells[6].Style.ForeColor = pnl > 0 ? Theme.Green : pnl < 0 ? Theme.Red : Theme.Text;
+            cells[7].Style.ForeColor = pnlPct > 0 ? Theme.Green : pnlPct < 0 ? Theme.Red : Theme.Text;
+            cells[8].Style.ForeColor = edge == null ? Theme.Text3 : edge >= 0 ? Theme.Green : Theme.Red;
         }
         });
     }
@@ -1526,27 +1544,21 @@ public sealed class MainForm : Form
             var action = DashboardModel.Str(t, "action");
             var side = DashboardModel.Str(t, "side");
             var exit = DashboardModel.Str(t, "exit_reason");
-            var edge = DashboardModel.NumOrNull(t, "edge_at_entry");
             var kelly = DashboardModel.NumOrNull(t, "kelly_at_entry");
             var row = _tradesGrid.Rows.Add(
                 DashboardModel.TryGet(t, "timestamp", out var ts)
                     ? (ts.ValueKind == JsonValueKind.Number ? I18n.FmtTime(ts.GetDouble(), I18n.Lang) : ts.GetString() ?? "")
                     : "",
                 action, side,
-                Truncate(DashboardModel.Str(t, "question"), 35),
-                DashboardModel.Num(t, "price").ToString("0.0000", CultureInfo.CurrentCulture),
+                DashboardModel.Str(t, "question"),
+                DashboardModel.Num(t, "price").ToString("0.00", CultureInfo.CurrentCulture),
                 I18n.FmtUsd(DashboardModel.Num(t, "size_usd")),
-                DashboardModel.Num(t, "shares").ToString("0.0", CultureInfo.CurrentCulture),
-                edge is > 0 ? $"{edge * 100:0.0}%" : "—",
                 kelly is > 0 ? $"{kelly * 100:0.0}%" : "—",
-                exit.Length > 0 ? exit.Replace('_', ' ') : "—",
-                DashboardModel.TryGet(t, "is_paper", out var pp) && pp.ValueKind == JsonValueKind.True ? "PAPER" : "LIVE");
+                exit.Length > 0 ? exit.Replace('_', ' ') : "—");
             var cells = _tradesGrid.Rows[row].Cells;
             cells[1].Style.ForeColor = action == "BUY" ? Theme.Green : Theme.Amber;
             cells[2].Style.ForeColor = side == "YES" ? Theme.Green : Theme.Blue;
-            cells[9].Style.ForeColor = exit.Length > 0 ? Theme.FromHex(I18n.ExitColor(exit)) : Theme.Text3;
-            cells[8].Style.ForeColor = Theme.Text3;
-            cells[10].Style.ForeColor = Theme.Text3;
+            cells[7].Style.ForeColor = exit.Length > 0 ? Theme.FromHex(I18n.ExitColor(exit)) : Theme.Text3;
         }
         });
     }
