@@ -18,7 +18,15 @@ public sealed class TileLayoutDialog : Form
         IntegralHeight = false,
     };
 
-    public IReadOnlyList<string> HiddenKeys { get; private set; } = Array.Empty<string>();
+    /// <summary>Hidden keys as currently ticked. Computed on demand so it does not depend on
+    /// FormClosed firing (it does not for a dialog that was never shown modally).</summary>
+    public IReadOnlyList<string> SelectedHidden()
+    {
+        var hidden = new List<string>();
+        for (var i = 0; i < _list.Items.Count; i++)
+            if (!_list.GetItemChecked(i) && _list.Items[i] is TileItem tile) hidden.Add(tile.Key);
+        return hidden;
+    }
 
     public TileLayoutDialog(IReadOnlyList<(string Key, string Title, bool Visible)> tiles,
         IReadOnlyList<string> hidden)
@@ -54,19 +62,8 @@ public sealed class TileLayoutDialog : Form
         Controls.Add(hint);
         Controls.Add(buttons);
 
-        HiddenKeys = hidden;
         AcceptButton = ok;
         CancelButton = cancel;
-        FormClosed += (_, _) =>
-        {
-            if (DialogResult != DialogResult.OK) return;
-            // CheckedItems can lag behind SetItemChecked until the handle pumps messages,
-            // so read the per-index state instead
-            var hiddenNow = new List<string>();
-            for (var i = 0; i < _list.Items.Count; i++)
-                if (!_list.GetItemChecked(i) && _list.Items[i] is TileItem tile) hiddenNow.Add(tile.Key);
-            HiddenKeys = hiddenNow;
-        };
     }
 
     private sealed record TileItem(string Key, string Title)

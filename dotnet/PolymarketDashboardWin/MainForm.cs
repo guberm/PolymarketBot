@@ -537,7 +537,7 @@ public sealed class MainForm : Form
         var hidden = _tiles.Where(pair => !pair.Value.Visible).Select(pair => pair.Key).ToList();
         using var dialog = new TileLayoutDialog(tiles, hidden);
         if (dialog.ShowDialog(this) != DialogResult.OK) return;
-        _settings.Set("tiles-hidden", JsonSerializer.SerializeToNode(dialog.HiddenKeys));
+        _settings.Set("tiles-hidden", JsonSerializer.SerializeToNode(dialog.SelectedHidden().ToArray()));
         _settings.Save();
         ApplyTileVisibility();
     }
