@@ -1084,6 +1084,7 @@ public sealed class MainForm : Form
             cells[6].Style.ForeColor = pnl > 0 ? Theme.Green : pnl < 0 ? Theme.Red : Theme.Text;
             cells[7].Style.ForeColor = pnlPct > 0 ? Theme.Green : pnlPct < 0 ? Theme.Red : Theme.Text;
             cells[8].Style.ForeColor = edge == null ? Theme.Text3 : edge >= 0 ? Theme.Green : Theme.Red;
+            FitColumns(_positionsGrid, 0.42);
         }
         });
     }
@@ -1650,6 +1651,7 @@ public sealed class MainForm : Form
             cells[1].Style.ForeColor = action == "BUY" ? Theme.Green : Theme.Amber;
             cells[2].Style.ForeColor = side == "YES" ? Theme.Green : Theme.Blue;
             cells[7].Style.ForeColor = exit.Length > 0 ? Theme.FromHex(I18n.ExitColor(exit)) : Theme.Text3;
+            FitColumns(_tradesGrid, 0.40);
         }
         });
     }
