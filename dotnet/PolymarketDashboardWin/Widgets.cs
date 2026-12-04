@@ -153,7 +153,7 @@ public static class Widgets
         private readonly Label _value = new() { Font = Theme.UiBig, AutoSize = false, AutoEllipsis = true, Padding = new Padding(0), BackColor = Theme.Bg2 };
         private readonly Label _sub = new() { Font = Theme.MonoTiny, ForeColor = Theme.Text3, AutoSize = false, AutoEllipsis = true, UseMnemonic = false, BackColor = Theme.Bg2 };
         private readonly Panel _barWrap = new() { Height = 4 };
-        private readonly Panel _bar = new() { Width = 0, BackColor = Theme.Green };
+        private readonly Panel _bar = new() { Width = 0, Height = 4, BackColor = Theme.Green };
 
         public StatCard()
         {
