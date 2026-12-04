@@ -383,10 +383,14 @@ public sealed class MainForm : Form
 
         // persistence: fractions, not pixels — pixel distances restored into a smaller window
         // pushed the history card past the bottom edge
-        left.SplitterMoved += (_, _) => SaveFraction("panel-positions-frac", left.SplitterDistance, left.Height);
-        bottom.SplitterMoved += (_, _) => SaveFraction("panel-charts-frac", bottom.SplitterDistance, bottom.Height);
-        histTrades.SplitterMoved += (_, _) => SaveFraction("panel-history-frac", histTrades.SplitterDistance, histTrades.Height);
-        chartsRow.SplitterMoved += (_, _) => SaveFraction("panel-chart-left-frac", chartsRow.SplitterDistance, chartsRow.Width);
+        left.SplitterMoving += (_, _) => _draggingSplitter = true;
+        left.SplitterMoved += (_, _) => { _draggingSplitter = false; SaveFraction("panel-positions-frac", left.SplitterDistance, left.Height); }}
+        bottom.SplitterMoving += (_, _) => _draggingSplitter = true;
+        bottom.SplitterMoved += (_, _) => { _draggingSplitter = false; SaveFraction("panel-charts-frac", bottom.SplitterDistance, bottom.Height); }}
+        histTrades.SplitterMoving += (_, _) => _draggingSplitter = true;
+        histTrades.SplitterMoved += (_, _) => { _draggingSplitter = false; SaveFraction("panel-history-frac", histTrades.SplitterDistance, histTrades.Height); }}
+        chartsRow.SplitterMoving += (_, _) => _draggingSplitter = true;
+        chartsRow.SplitterMoved += (_, _) => { _draggingSplitter = false; SaveFraction("panel-chart-left-frac", chartsRow.SplitterDistance, chartsRow.Width); }}
         Load += (_, _) => ApplyPanelFractions();
         Load += (_, _) => ApplyTileVisibility();
         Shown += (_, _) => BeginInvoke(ApplyTileVisibility);
@@ -414,6 +418,7 @@ public sealed class MainForm : Form
 
         void ApplyPanelFractions()
         {
+            if (_draggingSplitter) return;
             void Apply(string key, SplitContainer split, double def, int min, int tail)
             {
                 var frac = _settings.GetDouble(key, def);
