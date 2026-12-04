@@ -431,12 +431,28 @@ public sealed class MainForm : Form
                 Remember(split);
             }
 
-            // a saved fraction must never squeeze a pane into a sliver: that is what left an
-            // empty-looking band (a collapsed card plus its scrollbar) between two tiles
-            Place("panel-positions-frac", left, 0.34, 200, 420);
-            Place("panel-charts-frac", bottom, 0.52, 200, 300);
-            Place("panel-history-frac", histTrades, 0.45, 150, 190);
-            Place("panel-chart-left-frac", chartsRow, 0.55, 150, 170);
+            // Restore individual panel fractions only after visibility is applied (Load). The
+            // nested chart split is collapsed when both chart tiles are hidden; setting its
+            // SplitterDistance afterwards silently uncollapses the unused chart area again.
+            if (_tiles.TryGetValue("pnl", out var pnl) && _tiles.TryGetValue("category", out var category) &&
+                !pnl.Visible && !category.Visible)
+            {
+                Place("panel-positions-frac", left, 0.34, 200, 420);
+                Place("panel-charts-frac", bottom, 0.52, 200, 300);
+                Place("panel-history-frac", histTrades, 0.45, 150, 190);
+                Place("panel-chart-left-frac", chartsRow, 0.55, 150, 170);
+                if (chartsRow.Parent is SplitterPanel chartPanel && chartPanel.Parent is SplitContainer chartSplit &&
+                    chartSplit.Parent is SplitterPanel outerPanel && outerPanel.Parent is SplitContainer outer &&
+                    ReferenceEquals(outer.Panel1, outerPanel))
+                    outer.Panel1Collapsed = true;
+            }
+            else
+            {
+                Place("panel-positions-frac", left, 0.34, 200, 420);
+                Place("panel-charts-frac", bottom, 0.52, 200, 300);
+                Place("panel-history-frac", histTrades, 0.45, 150, 190);
+                Place("panel-chart-left-frac", chartsRow, 0.55, 150, 170);
+            }
         }
 
         void ScalePanelFractions()
@@ -454,8 +470,12 @@ public sealed class MainForm : Form
         }
 
         Resize += (_, _) => ScalePanelFractions();
-        Load += (_, _) => ApplyPanelFractions();
-        Shown += (_, _) => ApplyPanelFractions();        Shown += (_, _) => DumpUiState();
+        Load += (_, _) =>
+        {
+            ApplyTileVisibility();
+            ApplyPanelFractions();
+        };
+        Shown += (_, _) => DumpUiState();
 
     }
 
