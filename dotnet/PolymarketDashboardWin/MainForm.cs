@@ -501,7 +501,7 @@ public sealed class MainForm : Form
             _tradesGrid.Columns[col].FillWeight = weight;
             _tradesGrid.Columns[col].MinimumWidth = 30;
         }
-        _tradesGrid.AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill;
+        _tradesGrid.AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.None;
         _tradesGrid.ScrollBars = ScrollBars.None;
         _tradesGrid.RowTemplate.Height = 24;
         StyleGrid(_tradesGrid);
@@ -693,7 +693,7 @@ public sealed class MainForm : Form
         FitPositionColumns();
 
         _positionsGrid.CellClick += PositionsGrid_CellClick;
-        _positionsGrid.AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill;
+        _positionsGrid.AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.None;
         _positionsGrid.ScrollBars = ScrollBars.None;
         _positionsGrid.RowTemplate.Height = 24;
         StyleGrid(_positionsGrid);
