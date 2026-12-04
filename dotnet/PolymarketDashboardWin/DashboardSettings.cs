@@ -42,6 +42,20 @@ public sealed class DashboardSettings
         catch { return def; }
     }
 
+    /// <summary>String list read (a JSON array, or a JSON string holding one).</summary>
+    public List<string> GetStringList(string key)
+    {
+        try
+        {
+            if (_data[key] is JsonArray array)
+                return array.OfType<JsonValue>().Select(v => v.GetValue<string>()).ToList();
+            if (_data[key] is JsonValue value && value.TryGetValue<string>(out var raw) && raw.Length > 0)
+                return System.Text.Json.JsonSerializer.Deserialize<string[]>(raw)?.ToList() ?? new();
+        }
+        catch { /* corrupt setting */ }
+        return new();
+    }
+
     /// <summary>Numeric read for values stored as JSON numbers (fractions, sizes).</summary>
     public double GetDouble(string key, double def)
     {

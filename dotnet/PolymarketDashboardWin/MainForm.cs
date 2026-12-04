@@ -508,12 +508,7 @@ public sealed class MainForm : Form
     /// <summary>Applies the saved tile visibility ("tiles-hidden" holds the hidden keys).</summary>
     private void ApplyTileVisibility()
     {
-        var hidden = new HashSet<string>(StringComparer.Ordinal);
-        if (_settings.GetStr("tiles-hidden") is { Length: > 0 } raw)
-        {
-            try { hidden = new HashSet<string>(JsonSerializer.Deserialize<string[]>(raw) ?? [], StringComparer.Ordinal); }
-            catch { /* corrupt setting — show everything */ }
-        }
+        var hidden = new HashSet<string>(_settings.GetStringList("tiles-hidden"), StringComparer.Ordinal);
         foreach (var (key, card) in _tiles) card.Visible = !hidden.Contains(key);
     }
 
