@@ -281,12 +281,16 @@ public sealed class MainForm : Form
     // ── main split: left / right columns ───────────────────────────────
     private void BuildMainSplit()
     {
+        const int minLeftWidth = 600;
+        const int minRightWidth = 650;
         var main = new SplitContainer
         {
             Dock = DockStyle.Fill,
             Orientation = Orientation.Vertical,
             SplitterWidth = Theme.Splitter,
             FixedPanel = FixedPanel.None,
+            Panel1MinSize = minLeftWidth,
+            Panel2MinSize = minRightWidth,
             BackColor = Theme.Bg,
         };
 
@@ -294,19 +298,30 @@ public sealed class MainForm : Form
         BuildRightColumn(main.Panel2);
 
         _mainSplit = main;
+        void ClampMainDivider()
+        {
+            if (main.Width < minLeftWidth + minRightWidth + main.SplitterWidth) return;
+            var distance = Math.Clamp(main.SplitterDistance, minLeftWidth, main.Width - minRightWidth - main.SplitterWidth);
+            if (main.SplitterDistance != distance) main.SplitterDistance = distance;
+        }
+        main.SplitterMoving += (_, _) => ClampMainDivider();
         main.SplitterMoved += (_, _) =>
         {
-            // keep the right column usable when the user drags the splitter
-            var d = Math.Min(main.SplitterDistance, Math.Max(600, main.Width - 486));
-            _settings.Set("panel-left-w", JsonSerializer.SerializeToNode((int)d));
+            ClampMainDivider();
+            _settings.Set("panel-left-w", JsonSerializer.SerializeToNode((int)main.SplitterDistance));
+            _settings.Save();
         };
 
-        // restore saved width (Electron key: panel-left-w) — right column keeps ≥480px
+        // Restore the saved width only when it leaves room for the complete sidebar grid.
         var savedW = _settings.GetInt("panel-left-w", 0);
         Load += (_, _) =>
         {
-            if (savedW > 600) main.SplitterDistance = DashboardModel.ClampPaneSize(savedW, 600, Math.Max(600, main.Width - 486));
+            if (savedW > 600 && main.Width >= minLeftWidth + minRightWidth + main.SplitterWidth)
+                main.SplitterDistance = Math.Clamp(savedW, minLeftWidth,
+                    main.Width - minRightWidth - main.SplitterWidth);
+            ClampMainDivider();
         };
+        SizeChanged += (_, _) => ClampMainDivider();
     }
 
     private void BuildLeftColumn(Control parentPanel)
