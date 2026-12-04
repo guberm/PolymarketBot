@@ -82,6 +82,8 @@ internal static class LayoutReport
                 if (c is Label { AutoEllipsis: true } lbl && lbl.Text.Length > 0 &&
                     TextRenderer.MeasureText(lbl.Text, lbl.Font).Width > lbl.Width + 2)
                     flags.Add($"text elided (\"{lbl.Text}\")");
+                if (c is Widgets.RiskMeter && c.Height < 34)
+                    flags.Add($"risk text/bar row too short ({c.Height}px < 34px)");
                 if (c is DataGridView g && g.Columns.Count > 0)
                 {
                     var total = g.Columns.Cast<DataGridViewColumn>().Where(col => col.Visible).Sum(col => col.Width);

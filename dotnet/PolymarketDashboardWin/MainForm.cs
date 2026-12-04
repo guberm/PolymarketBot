@@ -913,12 +913,12 @@ public sealed class MainForm : Form
 
         var riskCard = new Widgets.Card(I18n.T("riskLimits")) { Dock = DockStyle.Fill, Margin = new Padding(0, 0, Theme.CardGap, 0) };
         RegisterTile("risk", riskCard);
-        var riskGrid = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 8, BackColor = Theme.Bg2, AutoScroll = true };
-        for (var i = 0; i < 8; i++)
+        var riskGrid = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 6, BackColor = Theme.Bg2, Padding = Padding.Empty, Margin = Padding.Empty };
+        for (var i = 0; i < 6; i++)
         {
-            var meter = new Widgets.RiskMeter { Dock = DockStyle.Fill, Height = 34, MinimumSize = new Size(0, 26), Margin = new Padding(Theme.PadS, 2, Theme.PadS, 2) };
+            var meter = new Widgets.RiskMeter { Dock = DockStyle.Fill, Height = 34, MinimumSize = new Size(0, 34), Margin = new Padding(Theme.PadS, 2, Theme.PadS, 2) };
             _riskMeters.Add(meter);
-            riskGrid.RowStyles.Add(new RowStyle(SizeType.Percent, 100f / 8));
+            riskGrid.RowStyles.Add(new RowStyle(SizeType.Percent, 100f / 6));
             riskGrid.Controls.Add(meter, 0, i);
         }
         riskCard.Body.Controls.Add(riskGrid);
@@ -1541,7 +1541,6 @@ public sealed class MainForm : Form
         var drawdownLimit = GetLimit("max_drawdown_pct", 0.50, 0.60);
         var categoryLimit = Num("max_category_exposure_pct", 0.80);
         var eventLimit = Num("max_event_exposure_pct", 0.30);
-        var maxPositions = (int)Num("max_concurrent_positions", 8);
 
         string Pct(double value, double limit, int digits = 1) =>
             $"{value * 100:0.#}% / {limit * 100:0}%";
@@ -1554,15 +1553,11 @@ public sealed class MainForm : Form
             (I18n.T("riskLargestEvent"), portVal > 0 ? maxEvent / portVal : 0, eventLimit, Pct(portVal > 0 ? maxEvent / portVal : 0, eventLimit)),
             (I18n.T("riskDailyLoss"), dailyLoss, dailyLimit, Pct(dailyLoss, dailyLimit)),
             (I18n.T("riskMaxDD"), drawdown, drawdownLimit, Pct(drawdown, drawdownLimit)),
-            (I18n.T("riskFreeCash"), portVal > 0 ? bankroll / portVal : 0, null, $"{I18n.FmtUsd(bankroll)} / {I18n.FmtUsd(portVal)}"),
-            (I18n.T("riskPositions"), posCount / (double)maxPositions, null, $"{posCount} / {maxPositions}"),
         };
 
-        // 8 rows at a fixed 34px needed 304px inside a ~265px card, which produced a scrollbar
-        // and pushed the last row out of the card — share the height that actually exists
-        // six rows is what a ~150px card can show; free cash and open positions already live in the
-        // KPI strip, so the last two meters are hidden instead of overflowing the card
-        for (var i = 0; i < _riskMeters.Count; i++) _riskMeters[i].Visible = i < Math.Min(6, meters.Length);
+        // Keep six primary risk limits; put them on six spacious rows rather than squeezing
+        // eight meters into a short card. Cash and position count already appear elsewhere.
+        for (var i = 0; i < _riskMeters.Count; i++) _riskMeters[i].Visible = i < meters.Length;
 
         for (var i = 0; i < meters.Length && i < _riskMeters.Count; i++)
         {
