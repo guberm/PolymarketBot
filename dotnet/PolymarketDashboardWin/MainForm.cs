@@ -885,8 +885,8 @@ public sealed class MainForm : Form
         };
         upper.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
         upper.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
-        upper.RowStyles.Add(new RowStyle(SizeType.Percent, 46));
-        upper.RowStyles.Add(new RowStyle(SizeType.Percent, 54));
+        upper.RowStyles.Add(new RowStyle(SizeType.Percent, 50));
+        upper.RowStyles.Add(new RowStyle(SizeType.Percent, 50));
 
         var attentionCard = new Widgets.Card(I18n.T("attentionTitle")) { Dock = DockStyle.Fill, Margin = new Padding(0, 0, Theme.CardGap, Theme.CardGap) };
         RegisterTile("attention", attentionCard);
@@ -929,27 +929,40 @@ public sealed class MainForm : Form
         exitCard.Body.Controls.Add(_exitList);
         upper.Controls.Add(exitCard, 1, 1);
 
-        // At ~350px the right column cannot hold two cards side by side: every title and value
-        // was elided into "Anthropic (Clau…" inside 160px cards. Stack them in one column there.
+        // At ~620px the right column cannot hold two cards side by side without clipping titles.
         void ArrangeUpper()
         {
             var single = upper.Width > 0 && upper.Width < 620;
-            if (upper.ColumnCount == (single ? 1 : 2)) return;
+            var cards = upper.Controls.Cast<Control>().OfType<Widgets.Card>().ToList();
+            if (upper.ColumnCount == (single ? 1 : 2) && upper.RowCount == (single ? cards.Count : 2)) return;
             upper.SuspendLayout();
             upper.ColumnCount = single ? 1 : 2;
-            upper.RowCount = single ? 4 : 2;
+            upper.RowCount = single ? cards.Count : 2;
             upper.ColumnStyles.Clear();
             upper.RowStyles.Clear();
             for (var c = 0; c < upper.ColumnCount; c++)
                 upper.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f / upper.ColumnCount));
             for (var r = 0; r < upper.RowCount; r++)
                 upper.RowStyles.Add(new RowStyle(SizeType.Percent, 100f / upper.RowCount));
-            upper.SetCellPosition(attentionCard, new TableLayoutPanelCellPosition(0, 0));
-            upper.SetCellPosition(providersCard, new TableLayoutPanelCellPosition(single ? 0 : 1, single ? 1 : 0));
-            upper.SetCellPosition(riskCard, new TableLayoutPanelCellPosition(0, single ? 2 : 1));
-            upper.SetCellPosition(exitCard, new TableLayoutPanelCellPosition(single ? 0 : 1, single ? 3 : 1));
+
+            // Rebuild in semantic row-major order so the paired card margins are symmetric.
+            upper.Controls.Clear();
+            foreach (var card in cards) upper.Controls.Add(card);
+            for (var i = 0; i < cards.Count; i++)
+            {
+                var col = single ? 0 : i % 2;
+                var row = single ? i : i / 2;
+                upper.SetCellPosition(cards[i], new TableLayoutPanelCellPosition(col, row));
+            }
+            foreach (var card in cards)
+            {
+                var cell = upper.GetPositionFromControl(card);
+                var isRight = !single && cell.Column == 1;
+                var isBottom = single ? cell.Row < cards.Count - 1 : cell.Row < 1;
+                card.Margin = new Padding(isRight ? Theme.CardGap : 0, 0,
+                    isRight ? 0 : Theme.CardGap, isBottom ? Theme.CardGap : 0);
+            }
             upper.ResumeLayout(true);
-            ReflowTileHosts();   // a mode flip rewrites every row style, so re-apply hiding
         }
 
         right.Panel1.Controls.Add(upper);
