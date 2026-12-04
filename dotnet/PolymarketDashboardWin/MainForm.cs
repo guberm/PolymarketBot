@@ -1432,7 +1432,7 @@ public sealed class MainForm : Form
             var calibration = row.Brier == null ? samples : $"{samples} · Brier {row.Brier:0.000}";
             var weight = row.Weight == null ? "" : $" · w {row.Weight * 100:0}%";
 
-            var panel = new Panel { Height = 40, Width = Math.Max(120, _providerList.ClientSize.Width - SystemInformation.VerticalScrollBarWidth), Margin = new Padding(Theme.PadS, 2, Theme.PadS, 2), BackColor = Theme.Bg2 };
+            var panel = new Panel { Height = 34, Width = Math.Max(120, _providerList.ClientSize.Width - SystemInformation.VerticalScrollBarWidth), Margin = new Padding(Theme.PadS, 2, Theme.PadS, 2), BackColor = Theme.Bg2 };
             var name = new Label
             {
                 Text = DashboardModel.ProviderNames.GetValueOrDefault(row.Provider, row.Provider),
