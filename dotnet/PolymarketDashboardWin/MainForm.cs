@@ -241,7 +241,9 @@ public sealed class MainForm : Form
         var stats = new TableLayoutPanel
         {
             Dock = DockStyle.Top,
-            Height = Theme.StatsH,
+            Height = Math.Max(Theme.StatsH,
+                Theme.PadXs + Theme.UiSmall.Height + 6 + Theme.UiBig.Height + 6 +
+                Theme.MonoTiny.Height + 10 + Theme.PadM),
             ColumnCount = 6,
             RowCount = 1,
             BackColor = Theme.Bg,
@@ -436,7 +438,7 @@ public sealed class MainForm : Form
         {
             var need = Math.Max(col.HeaderText.Contains('$') ? 58 : 40,
                 TextRenderer.MeasureText(col.HeaderText, font).Width + 8);
-            foreach (DataGridViewRow row in grid.Rows)
+            foreach (DataGridViewRow row in grid.Rows.Cast<DataGridViewRow>().Take(20))
             {
                 var text = row.Cells[col.Index].FormattedValue?.ToString();
                 if (string.IsNullOrEmpty(text)) continue;
@@ -1097,8 +1099,8 @@ public sealed class MainForm : Form
             cells[6].Style.ForeColor = pnl > 0 ? Theme.Green : pnl < 0 ? Theme.Red : Theme.Text;
             cells[7].Style.ForeColor = pnlPct > 0 ? Theme.Green : pnlPct < 0 ? Theme.Red : Theme.Text;
             cells[8].Style.ForeColor = edge == null ? Theme.Text3 : edge >= 0 ? Theme.Green : Theme.Red;
-            FitColumns(_positionsGrid, 0.42);
         }
+        FitColumns(_positionsGrid, 0.42);
         });
     }
 
@@ -1675,8 +1677,8 @@ public sealed class MainForm : Form
             cells[1].Style.ForeColor = action == "BUY" ? Theme.Green : Theme.Amber;
             cells[2].Style.ForeColor = side == "YES" ? Theme.Green : Theme.Blue;
             cells[7].Style.ForeColor = exit.Length > 0 ? Theme.FromHex(I18n.ExitColor(exit)) : Theme.Text3;
-            FitColumns(_tradesGrid, 0.40);
         }
+        FitColumns(_tradesGrid, 0.40);
         });
     }
 
