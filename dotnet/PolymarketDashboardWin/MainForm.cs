@@ -606,6 +606,7 @@ public sealed class MainForm : Form
         upper.Controls.Add(riskCard, 0, 1);
 
         var exitCard = new Widgets.Card(I18n.T("exitBreakdown")) { Dock = DockStyle.Fill, Margin = new Padding(Theme.CardGap, 0, 0, 0) };
+        _exitList.SizeChanged += (_, _) => FitListRows(_exitList);
         exitCard.Body.Controls.Add(_exitList);
         upper.Controls.Add(exitCard, 1, 1);
 
@@ -1255,6 +1256,15 @@ public sealed class MainForm : Form
         }
         _exitList.ResumeLayout();
         _exitList.AutoScrollPosition = new Point(Math.Abs(exitScroll.X), Math.Abs(exitScroll.Y));
+    }
+
+    /// <summary>Keeps list rows inside the card body when the panel changes height after a render.</summary>
+    private static void FitListRows(FlowLayoutPanel list)
+    {
+        var rows = list.Controls.Cast<Control>().Where(control => control is Panel).ToList();
+        if (rows.Count == 0) return;
+        var height = Math.Clamp(list.ClientSize.Height / rows.Count - 4, 22, 34);
+        foreach (var row in rows) row.Height = height;
     }
 
     private sealed class ExitRow : Panel
