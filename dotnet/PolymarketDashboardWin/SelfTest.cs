@@ -184,8 +184,11 @@ public static class SelfTest
         Check("FindBotRoot: empty string when nothing found",
             DataStore.FindBotRoot(@"C:\definitely\not\a\repo") == "" ||
             DataStore.FindBotRoot(@"C:\definitely\not\a\repo") == DataStore.DefaultBotRoot);
-        Check("FindBotRoot: DefaultBotRoot holds a config",
-            File.Exists(Path.Combine(DataStore.DefaultBotRoot, "polymarket_bot_config.json")));
+        // invariant that holds on any machine: a resolved root always exists (DefaultBotRoot is
+        // the work PC path, so a missing one must never be returned as the root)
+        var resolvedRoot = DataStore.FindBotRoot(AppContext.BaseDirectory);
+        Check("FindBotRoot: resolved root exists or is empty",
+            resolvedRoot.Length == 0 || Directory.Exists(resolvedRoot));
 
         Console.WriteLine($"\n{_passed} passed, {_failures.Count} failed");
         if (_failures.Count > 0)
