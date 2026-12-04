@@ -458,7 +458,8 @@ public sealed class MainForm : Form
 
         Resize += (_, _) => ScalePanelFractions();
         Load += (_, _) => ApplyPanelFractions();
-        Shown += (_, _) => ApplyPanelFractions();
+        Shown += (_, _) => ApplyPanelFractions();        Shown += (_, _) => DumpUiState();
+
     }
 
     /// <summary>Distributes width across the visible columns so the sum fits the grid: the first
@@ -500,6 +501,28 @@ public sealed class MainForm : Form
             var scale = available / (double)total;
             foreach (var col in visible) col.Width = Math.Max(28, (int)(col.Width * scale));
         }
+    }
+
+    /// <summary>Writes the real window geometry next to the data dir so a UI report can be
+    /// matched against the screen the dashboard actually runs on.</summary>
+    private void DumpUiState()
+    {
+        try
+        {
+            var lines = new List<string>
+            {
+                $"form={Width}x{Height} client={ClientSize.Width}x{ClientSize.Height} dpi={DeviceDpi}",
+                $"cards={( _cards[0] is null ? "-" : $"{_cards[0].Width}x{_cards[0].Height} at {_cards[0].Left},{_cards[0].Top}")}",
+                $"_statsPanel={( _statsPanel is null ? "-" : $"{_statsPanel.Width}x{_statsPanel.Height} at {_statsPanel.Left},{_statsPanel.Top}")}",
+            };
+            foreach (var index in new[] { 0, 1, 5 })
+                if (index < _cards.Length && _cards[index] is { } card)
+                    lines.Add($"card[{index}]={card.Width}x{card.Height} at {card.Left},{card.Top} visible={card.Visible}");
+            if (_mainSplit is { } main)
+                lines.Add($"mainSplit={main.Width}x{main.Height} split={main.SplitterDistance}");
+            File.WriteAllLines(Path.Combine(_store.DataDir, "ui-diag.txt"), lines);
+        }
+        catch { /* diagnostics must never break the UI */ }
     }
 
     /// <summary>Registers a card as a movable/visible tile and wires its expand toggle.</summary>
