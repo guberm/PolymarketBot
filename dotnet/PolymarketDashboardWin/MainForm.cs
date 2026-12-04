@@ -458,7 +458,9 @@ public sealed class MainForm : Form
         {
             AutoSize = true,
             AutoSizeMode = AutoSizeMode.GrowAndShrink,
-            Anchor = AnchorStyles.Right,
+            // Anchor=Right on a zero-size parent threw inside DefaultLayout.ComputeAnchoredBounds
+            // (the dashboard then failed to open); a right dock lays out once the parent exists
+            Dock = DockStyle.Right,
             FlowDirection = FlowDirection.LeftToRight,
             WrapContents = false,
             BackColor = Theme.Bg2,
