@@ -56,8 +56,9 @@ internal static class LayoutReport
                     if (total > g.ClientSize.Width) flags.Add($"columns {total} > client {g.ClientSize.Width}");
                 }
             Emit:
+                var extra = c is SplitContainer sp ? $" split={sp.SplitterDistance} of {(sp.Orientation == Orientation.Vertical ? sp.Width : sp.Height)}" : "";
                 if (flags.Count > 0) problems++;
-                sb.AppendLine($"{pad}{kind} {label} bounds={c.Left},{c.Top} {c.Width}x{c.Height}" +
+                sb.AppendLine($"{pad}{kind} {label} bounds={c.Left},{c.Top} {c.Width}x{c.Height}{extra}" +
                               (flags.Count > 0 ? "  << " + string.Join("; ", flags) : ""));
                 Walk(c, depth + 1, childTop);
             }

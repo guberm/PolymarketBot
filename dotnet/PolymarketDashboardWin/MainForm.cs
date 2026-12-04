@@ -1471,7 +1471,15 @@ public sealed class MainForm : Form
         _providerSig = provSig;
         _providerList.SuspendLayout();
         _providerList.Controls.Clear();
-        foreach (var row in rows)
+        // rows must be chosen once, before the loop: a card body of 149px fits four 34px rows,
+        // a fifth one used to be drawn outside the card
+        var bodyHeight = Math.Max(0, _providerList.ClientSize.Height);
+        var maxRows = bodyHeight > 0 ? Math.Max(1, (bodyHeight - 2) / 34) : visible.Count;
+        var shown = visible.Take(maxRows).ToList();
+        var rowHeight = shown.Count > 0
+            ? Math.Clamp((bodyHeight - 2) / shown.Count, 30, 40)
+            : 30;
+        foreach (var row in shown)
         {
             var state = row.Degraded ? I18n.T("degraded")
                 : row.Configured ? I18n.T("configured")
@@ -1483,13 +1491,6 @@ public sealed class MainForm : Form
             var calibration = row.Brier == null ? samples : $"{samples} · Brier {row.Brier:0.000}";
             var weight = row.Weight == null ? "" : $" · w {row.Weight * 100:0}%";
 
-            var bodyHeight = Math.Max(0, _providerList.ClientSize.Height);
-            var maxRows = bodyHeight > 0 ? Math.Max(1, bodyHeight / 34) : visible.Count;
-            var rows = visible.Take(maxRows).ToList();
-            var rowCount = Math.Max(1, rows.Count);
-            // four fixed 30px rows needed 120px inside a body that can be 149px on one layout and
-            // 110px on another; share whatever height the card actually has
-            var rowHeight = bodyHeight > 0 ? Math.Clamp(bodyHeight / rowCount - 2, 30, 40) : 30;
             var panel = new Panel { Height = rowHeight, Width = Math.Max(120, _providerList.ClientSize.Width - SystemInformation.VerticalScrollBarWidth), Margin = new Padding(Theme.PadS, 1, Theme.PadS, 1), BackColor = Theme.Bg2 };
             var name = new Label
             {
