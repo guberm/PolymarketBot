@@ -475,7 +475,14 @@ public sealed class MainForm : Form
             ApplyTileVisibility();
             ApplyPanelFractions();
         };
-        Shown += (_, _) => DumpUiState();
+        // Load handlers elsewhere (main-column saved width) may resize splitters after this
+        // pane's handler. Re-apply persisted visibility at the final shown layout boundary.
+        Shown += (_, _) =>
+        {
+            ApplyTileVisibility();
+            ApplyPanelFractions();
+            DumpUiState();
+        };
 
     }
 
