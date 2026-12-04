@@ -531,6 +531,41 @@ public sealed class MainForm : Form
                         : new RowStyle(SizeType.Percent, 100f / Math.Max(1, table.RowCount));
             }
         }
+        ReflowTileHosts();
+    }
+
+    /// <summary>After a tile is hidden its siblings must take the freed space: hidden rows and
+    /// columns collapse to zero and the remaining ones share the host evenly.</summary>
+    private void ReflowTileHosts()
+    {
+        var hosts = _tiles.Values.Select(card => card.Parent).OfType<TableLayoutPanel>().Distinct().ToList();
+        foreach (var host in hosts)
+        {
+            if (host.RowCount <= 0) continue;
+            var liveRows = new HashSet<int>();
+            var liveCols = new HashSet<int>();
+            foreach (Control child in host.Controls)
+            {
+                var position = host.GetPositionFromControl(child);
+                if (position.Row < 0 || !child.Visible) continue;
+                liveRows.Add(position.Row);
+                liveCols.Add(position.Column);
+            }
+            if (liveRows.Count == 0) continue;
+
+            host.SuspendLayout();
+            while (host.RowStyles.Count < host.RowCount) host.RowStyles.Add(new RowStyle(SizeType.Percent, 100f));
+            while (host.ColumnStyles.Count < host.ColumnCount) host.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
+            for (var r = 0; r < host.RowCount; r++)
+                host.RowStyles[r] = liveRows.Contains(r)
+                    ? new RowStyle(SizeType.Percent, 100f)
+                    : new RowStyle(SizeType.Absolute, 0f);
+            for (var c = 0; c < host.ColumnCount; c++)
+                host.ColumnStyles[c] = liveCols.Contains(c)
+                    ? new ColumnStyle(SizeType.Percent, 100f)
+                    : new ColumnStyle(SizeType.Absolute, 0f);
+            host.ResumeLayout(true);
+        }
     }
 
     private void OpenTileLayout()
