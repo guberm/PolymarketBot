@@ -384,13 +384,13 @@ public sealed class MainForm : Form
         // persistence: fractions, not pixels — pixel distances restored into a smaller window
         // pushed the history card past the bottom edge
         left.SplitterMoving += (_, _) => _draggingSplitter = true;
-        left.SplitterMoved += (_, _) => { _draggingSplitter = false; SaveFraction("panel-positions-frac", left.SplitterDistance, left.Height); }
+        left.SplitterMoved += (_, _) => { _draggingSplitter = false; SaveFraction("panel-positions-frac", left.SplitterDistance, left.Height); };
         bottom.SplitterMoving += (_, _) => _draggingSplitter = true;
-        bottom.SplitterMoved += (_, _) => { _draggingSplitter = false; SaveFraction("panel-charts-frac", bottom.SplitterDistance, bottom.Height); }
+        bottom.SplitterMoved += (_, _) => { _draggingSplitter = false; SaveFraction("panel-charts-frac", bottom.SplitterDistance, bottom.Height); };
         histTrades.SplitterMoving += (_, _) => _draggingSplitter = true;
-        histTrades.SplitterMoved += (_, _) => { _draggingSplitter = false; SaveFraction("panel-history-frac", histTrades.SplitterDistance, histTrades.Height); }
+        histTrades.SplitterMoved += (_, _) => { _draggingSplitter = false; SaveFraction("panel-history-frac", histTrades.SplitterDistance, histTrades.Height); };
         chartsRow.SplitterMoving += (_, _) => _draggingSplitter = true;
-        chartsRow.SplitterMoved += (_, _) => { _draggingSplitter = false; SaveFraction("panel-chart-left-frac", chartsRow.SplitterDistance, chartsRow.Width); }
+        chartsRow.SplitterMoved += (_, _) => { _draggingSplitter = false; SaveFraction("panel-chart-left-frac", chartsRow.SplitterDistance, chartsRow.Width); };
         Load += (_, _) => ApplyPanelFractions();
         Load += (_, _) => ApplyTileVisibility();
         Shown += (_, _) => BeginInvoke(ApplyTileVisibility);
