@@ -594,12 +594,13 @@ public sealed class MainForm : Form
         upper.Controls.Add(providersCard, 1, 0);
 
         var riskCard = new Widgets.Card(I18n.T("riskLimits")) { Dock = DockStyle.Fill, Margin = new Padding(0, 0, Theme.CardGap, 0) };
-        var riskGrid = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, BackColor = Theme.Bg2, AutoScroll = false };
+        var riskGrid = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 8, BackColor = Theme.Bg2, AutoScroll = false };
         for (var i = 0; i < 8; i++)
         {
-            var meter = new Widgets.RiskMeter { Dock = DockStyle.Top, Height = 34, Margin = new Padding(Theme.PadS, 2, Theme.PadS, 2) };
+            var meter = new Widgets.RiskMeter { Dock = DockStyle.Fill, Height = 34, Margin = new Padding(Theme.PadS, 2, Theme.PadS, 2) };
             _riskMeters.Add(meter);
-            riskGrid.Controls.Add(meter);
+            riskGrid.RowStyles.Add(new RowStyle(SizeType.Percent, 100f / 8));
+            riskGrid.Controls.Add(meter, 0, i);
         }
         riskCard.Body.Controls.Add(riskGrid);
         upper.Controls.Add(riskCard, 0, 1);
@@ -1190,13 +1191,6 @@ public sealed class MainForm : Form
         // six rows is what a ~150px card can show; free cash and open positions already live in the
         // KPI strip, so the last two meters are hidden instead of overflowing the card
         for (var i = 0; i < _riskMeters.Count; i++) _riskMeters[i].Visible = i < Math.Min(6, meters.Length);
-        var shown = Math.Min(6, _riskMeters.Count);
-        var riskBody = shown > 0 ? _riskMeters[0].Parent?.ClientSize.Height ?? 0 : 0;
-        if (riskBody > 0 && shown > 0)
-        {
-            var rowHeight = Math.Clamp(riskBody / shown - 4, 20, 34);
-            foreach (var meter in _riskMeters) meter.Height = rowHeight;
-        }
 
         for (var i = 0; i < meters.Length && i < _riskMeters.Count; i++)
         {
@@ -1242,12 +1236,21 @@ public sealed class MainForm : Form
         }
         var counts = sells.GroupBy(t => DashboardModel.Str(t, "exit_reason"))
             .OrderByDescending(g => g.Count()).ToList();
+        // share the card height: six fixed 34px rows overflowed a 166px body
+        var exitBody = Math.Max(0, _exitList.ClientSize.Height);
+        var exitRowHeight = counts.Count > 0 && exitBody > 0
+            ? Math.Clamp(exitBody / counts.Count - 4, 22, 34)
+            : 30;
         foreach (var g in counts)
         {
             var reason = g.Key;
             var count = g.Count();
             var pct = count / (double)sells.Count;
-            var row = new ExitRow(reason, count, pct) { Margin = new Padding(Theme.PadS, 2, Theme.PadS, 2) };
+            var row = new ExitRow(reason, count, pct)
+            {
+                Height = exitRowHeight,
+                Margin = new Padding(Theme.PadS, 2, Theme.PadS, 2)
+            };
             _exitList.Controls.Add(row);
         }
         _exitList.ResumeLayout();
