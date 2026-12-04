@@ -165,6 +165,9 @@ public sealed class MainForm : Form
         {
             _store.SetDataDir(Path.Combine(_settings.RepoRoot, "data"));
             _dataDirLabel.Text = _store.DataDir;
+            // Hidden tiles are persisted in dashboard-settings.json. Apply them at startup too;
+            // previously only the Tiles dialog applied them, so restart revived stale empty panes.
+            ApplyTileVisibility();
             WireEvents();
             Theme.ApplyScrollbars(this);
             EnableDoubleBuffer(this);
@@ -573,7 +576,6 @@ public sealed class MainForm : Form
     {
         var hidden = new HashSet<string>(_settings.GetStringList("tiles-hidden"), StringComparer.Ordinal);
         foreach (var (key, card) in _tiles) card.Visible = !hidden.Contains(key);
-        // hiding a card must free its space, otherwise the pane keeps a hole
         foreach (var (key, card) in _tiles)
         {
             var hiddenNow = hidden.Contains(key);
@@ -592,7 +594,17 @@ public sealed class MainForm : Form
                         : new RowStyle(SizeType.Percent, 100f / Math.Max(1, table.RowCount));
             }
         }
+        // The chart split itself collapses hidden pnl/category panels above. When BOTH are
+        // hidden, collapse the chart stack's parent pane too; otherwise its old splitter size
+        // remains as a blank band between Open Positions and Trade History.
+        if (_tiles.TryGetValue("pnl", out var pnlCard) && _tiles.TryGetValue("category", out var categoryCard) &&
+            pnlCard.Parent is SplitterPanel chartPanel && chartPanel.Parent is SplitContainer chartSplit &&
+            chartSplit.Parent is SplitterPanel chartStackPanel && chartStackPanel.Parent is SplitContainer chartStack &&
+            ReferenceEquals(chartStack.Panel1, chartStackPanel))
+            chartStack.Panel1Collapsed = !pnlCard.Visible && !categoryCard.Visible;
+
         ReflowTileHosts();
+        PerformLayout();
     }
 
     /// <summary>After a tile is hidden its siblings must take the freed space: hidden rows and

@@ -27,6 +27,26 @@ internal static class LayoutReport
             System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)?.Invoke(form, null);
         form.PerformLayout();
         Application.DoEvents();
+        // Prove the reported hole case: when both chart tiles are hidden, their outer stack
+        // pane must also collapse instead of preserving the chart splitter's empty height.
+        var tileField = typeof(MainForm).GetField("_tiles",
+            System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
+        if (tileField?.GetValue(form) is IDictionary<string, Widgets.Card> tiles &&
+            tiles.TryGetValue("pnl", out var pnl) && tiles.TryGetValue("category", out var category) &&
+            !pnl.Visible && !category.Visible)
+        {
+            var ancestors = new HashSet<Control>();
+            for (Control? c = pnl; c is not null; c = c.Parent) ancestors.Add(c);
+            SplitContainer? chartSplit = null;
+            for (Control? c = category; c is not null; c = c.Parent)
+                if (c is SplitContainer candidate && ancestors.Contains(candidate)) { chartSplit = candidate; break; }
+            if (chartSplit?.Parent is SplitterPanel innerPanel && innerPanel.Parent is SplitContainer outer &&
+                ReferenceEquals(outer.Panel1, innerPanel) && !outer.Panel1Collapsed)
+            {
+                problems++;
+                sb.AppendLine($"TILE_GAP: pnl/category hidden, but parent stack reserves {outer.Panel1.Height}px");
+            }
+        }
         var deadline = DateTime.UtcNow.AddMilliseconds(1200);
         while (DateTime.UtcNow < deadline) Application.DoEvents();
 
