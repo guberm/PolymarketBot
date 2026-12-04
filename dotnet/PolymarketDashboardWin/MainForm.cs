@@ -62,6 +62,9 @@ public sealed class MainForm : Form
     private readonly FlowLayoutPanel _providerList = MakeList();
     private readonly FlowLayoutPanel _riskList = MakeList();
     private readonly List<Widgets.RiskMeter> _riskMeters = new();
+    private Button? _tilesBtn;
+    private readonly Dictionary<string, Widgets.Card> _tiles = new();
+    private readonly Dictionary<Widgets.Card, int> _tileRestore = new();
     private readonly FlowLayoutPanel _exitList = MakeList();
     private readonly RichTextBox _logBox = new()
     {
@@ -139,12 +142,13 @@ public sealed class MainForm : Form
 
         _langBtn = Widgets.MakeButton(I18n.Lang == "ru" ? "EN" : "RU", ToggleLanguage, "ghost");
         _themeBtn = Widgets.MakeButton(Theme.IsLight ? "🌙" : "☀", ToggleTheme, "ghost");
+        _tilesBtn = Widgets.MakeButton("▦", OpenTileLayout, "ghost");
         _configBtn = Widgets.MakeButton(I18n.T("configBtn"), OpenConfig, "secondary");
         _startStopBtn = Widgets.MakeButton(_botRunning ? I18n.T("stopBtn") : I18n.T("startBtn"), StartStopClicked,
             _botRunning ? "danger" : "success");
         // re-add header controls now that buttons exist
         _headerRight.Controls.Clear();
-        _headerRight.Controls.AddRange([_lastUpdated, _langBtn, _themeBtn, _notifications.Bell, _configBtn, _startStopBtn]);
+        _headerRight.Controls.AddRange([_lastUpdated, _langBtn, _tilesBtn, _themeBtn, _notifications.Bell, _configBtn, _startStopBtn]);
         _lastUpdated.SizeChanged += (_, _) => PositionHeaderRight();
         PositionHeaderRight();
 
@@ -325,6 +329,7 @@ public sealed class MainForm : Form
             BackColor = Theme.Bg,
         };
         var pnlCard = new Widgets.Card(I18n.T("cumulativePnl")) { Dock = DockStyle.Fill };
+        RegisterTile("pnl", pnlCard);
         _pnlChart.Dock = DockStyle.Fill;
         pnlCard.Body.Controls.Add(_pnlChart);
         _pnlSummary.Dock = DockStyle.Bottom;
@@ -332,6 +337,7 @@ public sealed class MainForm : Form
         pnlCard.Body.Controls.Add(_pnlSummary);
         chartsRow.Panel1.Controls.Add(pnlCard);
         var catCard = new Widgets.Card(I18n.T("exposureByCategory")) { Dock = DockStyle.Fill };
+        RegisterTile("category", catCard);
         _catChart.Dock = DockStyle.Fill;
         catCard.Body.Controls.Add(_catChart);
         _catSummary.Dock = DockStyle.Bottom;
@@ -348,6 +354,7 @@ public sealed class MainForm : Form
             BackColor = Theme.Bg,
         };
         var historyCard = new Widgets.Card(I18n.T("portfolioHistory")) { Dock = DockStyle.Fill };
+        RegisterTile("history", historyCard);
         // the three tabs need the header row for themselves: with the title alongside them the
         // header wrapped to 56px and left the chart a 17px body
         historyCard.SetTitle("");
@@ -360,6 +367,7 @@ public sealed class MainForm : Form
         histTrades.Panel1.Controls.Add(historyCard);
 
         var tradesCard = new Widgets.Card(I18n.T("tradeHistory")) { Dock = DockStyle.Fill };
+        RegisterTile("trades", tradesCard);
         _tradesCount.Text = "0";
         tradesCard.Header.Controls.Add(_tradesCount);
         PositionHeaderRow(tradesCard, _tradesCount, new Panel { Width = 0, Height = 0, BackColor = Theme.Bg2 });
@@ -378,6 +386,7 @@ public sealed class MainForm : Form
         histTrades.SplitterMoved += (_, _) => SaveFraction("panel-history-frac", histTrades.SplitterDistance, histTrades.Height);
         chartsRow.SplitterMoved += (_, _) => SaveFraction("panel-chart-left-frac", chartsRow.SplitterDistance, chartsRow.Width);
         Load += (_, _) => ApplyPanelFractions();
+        Load += (_, _) => ApplyTileVisibility();
         Resize += (_, _) => ApplyPanelFractions();
         // a splitter keeps its default 50px until its own size settles, which is after the form's
         // Load/Resize — without this the cards stay 50px tall
@@ -462,6 +471,61 @@ public sealed class MainForm : Form
             var scale = available / (double)total;
             foreach (var col in visible) col.Width = Math.Max(28, (int)(col.Width * scale));
         }
+    }
+
+    /// <summary>Registers a card as a movable/visible tile and wires its expand toggle.</summary>
+    private void RegisterTile(string key, Widgets.Card card)
+    {
+        _tiles[key] = card;
+        card.TileResizeRequested += ToggleTileSize;
+    }
+
+    /// <summary>Double-click on a card header gives it the whole pane; a second double-click restores.</summary>
+    private void ToggleTileSize(Widgets.Card card)
+    {
+        SplitterPanel? panel = null;
+        for (Control? parent = card.Parent; parent is not null; parent = parent.Parent)
+        {
+            if (parent is SplitterPanel splitterPanel) { panel = splitterPanel; break; }
+        }
+        if (panel?.Parent is not SplitContainer split) return;
+
+
+        var span = split.Orientation == Orientation.Vertical ? split.Width : split.Height;
+        if (_tileRestore.TryGetValue(card, out var previous))
+        {
+            split.SplitterDistance = Math.Clamp(previous, 60, Math.Max(60, span - 60));
+            _tileRestore.Remove(card);
+        }
+        else
+        {
+            _tileRestore[card] = split.SplitterDistance;
+            var first = ReferenceEquals(split.Panel1, panel);
+            split.SplitterDistance = first ? Math.Max(120, span - 60) : 60;
+        }
+    }
+
+    /// <summary>Applies the saved tile visibility ("tiles-hidden" holds the hidden keys).</summary>
+    private void ApplyTileVisibility()
+    {
+        var hidden = new HashSet<string>(StringComparer.Ordinal);
+        if (_settings.GetStr("tiles-hidden") is { Length: > 0 } raw)
+        {
+            try { hidden = new HashSet<string>(JsonSerializer.Deserialize<string[]>(raw) ?? [], StringComparer.Ordinal); }
+            catch { /* corrupt setting — show everything */ }
+        }
+        foreach (var (key, card) in _tiles) card.Visible = !hidden.Contains(key);
+    }
+
+    private void OpenTileLayout()
+    {
+        var tiles = _tiles.Select(pair => (pair.Key, Title: pair.Value.Title, Visible: pair.Value.Visible)).ToList();
+        var hidden = _tiles.Where(pair => !pair.Value.Visible).Select(pair => pair.Key).ToList();
+        using var dialog = new TileLayoutDialog(tiles, hidden);
+        if (dialog.ShowDialog(this) != DialogResult.OK) return;
+        _settings.Set("tiles-hidden", JsonSerializer.SerializeToNode(dialog.HiddenKeys));
+        _settings.Save();
+        ApplyTileVisibility();
     }
 
     private void BuildHistoryTabs(Widgets.Card card)
@@ -587,6 +651,7 @@ public sealed class MainForm : Form
         upper.RowStyles.Add(new RowStyle(SizeType.Percent, 54));
 
         var attentionCard = new Widgets.Card(I18n.T("attentionTitle")) { Dock = DockStyle.Fill, Margin = new Padding(0, 0, Theme.CardGap, Theme.CardGap) };
+        RegisterTile("attention", attentionCard);
         _attentionCount.Text = "0";
         attentionCard.Header.Controls.Add(_attentionCount);
         void LayoutAttentionCount()
@@ -603,10 +668,12 @@ public sealed class MainForm : Form
         upper.Controls.Add(attentionCard, 0, 0);
 
         var providersCard = new Widgets.Card(I18n.T("providerHealth")) { Dock = DockStyle.Fill, Margin = new Padding(Theme.CardGap, 0, 0, Theme.CardGap) };
+        RegisterTile("providers", providersCard);
         providersCard.Body.Controls.Add(_providerList);
         upper.Controls.Add(providersCard, 1, 0);
 
         var riskCard = new Widgets.Card(I18n.T("riskLimits")) { Dock = DockStyle.Fill, Margin = new Padding(0, 0, Theme.CardGap, 0) };
+        RegisterTile("risk", riskCard);
         var riskGrid = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 8, BackColor = Theme.Bg2, AutoScroll = false };
         for (var i = 0; i < 8; i++)
         {
@@ -619,6 +686,7 @@ public sealed class MainForm : Form
         upper.Controls.Add(riskCard, 0, 1);
 
         var exitCard = new Widgets.Card(I18n.T("exitBreakdown")) { Dock = DockStyle.Fill, Margin = new Padding(Theme.CardGap, 0, 0, 0) };
+        RegisterTile("exit", exitCard);
         _exitList.SizeChanged += (_, _) => FitListRows(_exitList);
         exitCard.Body.Controls.Add(_exitList);
         upper.Controls.Add(exitCard, 1, 1);
@@ -651,6 +719,7 @@ public sealed class MainForm : Form
 
         // log card
         var logCard = new Widgets.Card(I18n.T("liveLog")) { Dock = DockStyle.Fill };
+        RegisterTile("log", logCard);
         var logControls = new FlowLayoutPanel
         {
             // right-to-left flow hugs the right edge and wraps instead of

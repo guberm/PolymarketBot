@@ -94,6 +94,12 @@ public static class Widgets
         internal Panel Header => _header;
         public Panel Body { get; } = new() { Dock = DockStyle.Fill, Padding = new Padding(0) };
 
+        /// <summary>Stable id used by the tile layout (show/hide, resize, persist).</summary>
+        public string TileKey { get; init; } = "";
+
+        /// <summary>Raised when the card header is double-clicked (expand/collapse the tile).</summary>
+        public event Action<Card>? TileResizeRequested;
+
         public Card(string title)
         {
             Title = title;
@@ -103,6 +109,10 @@ public static class Widgets
             _header.Controls.Add(_titleLabel);
             Controls.Add(Body);
             Controls.Add(_header);
+            // double-click anywhere on the header expands the tile inside its pane
+            _header.DoubleClick += (_, _) => TileResizeRequested?.Invoke(this);
+            _titleLabel.DoubleClick += (_, _) => TileResizeRequested?.Invoke(this);
+            _header.Cursor = Cursors.Hand;
         }
 
         public void SetTitle(string text) { _titleLabel.Text = text; }
