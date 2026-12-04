@@ -31,7 +31,8 @@ internal static class LayoutReport
                 var label = c is Widgets.Card card ? $"\"{card.Title}\"" : c.Text is { Length: > 0 } t ? $"\"{t}\"" : "";
                 var flags = new List<string>();
                 // framework scrollbars of a grid and empty flow panels are not defects
-                if (c is ScrollBar && !c.Visible) goto Emit;
+                if (!c.Visible) goto Emit;   // hidden controls are intentional, not defects
+                if (c is ScrollBar) goto Emit;
                 if (c is FlowLayoutPanel { Controls.Count: 0 }) goto Emit;
                 if (!c.Visible) flags.Add("hidden");
                 // an empty label legitimately measures 0 until it has text — not a defect

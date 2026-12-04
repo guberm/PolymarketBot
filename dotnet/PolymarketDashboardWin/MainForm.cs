@@ -669,10 +669,23 @@ public sealed class MainForm : Form
         }
         void FitPositionColumns()
         {
+            if (_positionsGrid.Columns.Count == 0) return;
             var narrow = _positionsGrid.ClientSize.Width < 460;
             // Entry/Current/Shares/Edge collapse into "…" below 460px; the details dialog has them
             foreach (var index in new[] { 2, 3, 4, 8 })
                 if (index < _positionsGrid.Columns.Count) _positionsGrid.Columns[index].Visible = !narrow;
+            // DataGridViewAutoSizeColumnsMode.Fill leaves stale widths after columns are hidden,
+            // so the visible columns are distributed explicitly
+            var visible = _positionsGrid.Columns.Cast<DataGridViewColumn>().Where(col => col.Visible).ToList();
+            var available = _positionsGrid.ClientSize.Width - SystemInformation.VerticalScrollBarWidth;
+            if (visible.Count == 0 || available <= 0) return;
+            var market = visible[0];
+            var rest = Math.Max(0, available - Math.Max(140, available * 2 / 5));
+            var others = visible.Skip(1).ToList();
+            market.Width = Math.Max(120, available - rest);
+            if (others.Count == 0) return;
+            var each = Math.Max(30, rest / others.Count);
+            foreach (var column in others) column.Width = each;
         }
         _positionsGrid.SizeChanged += (_, _) => FitPositionColumns();
         FitPositionColumns();
@@ -1445,7 +1458,7 @@ public sealed class MainForm : Form
             var calibration = row.Brier == null ? samples : $"{samples} · Brier {row.Brier:0.000}";
             var weight = row.Weight == null ? "" : $" · w {row.Weight * 100:0}%";
 
-            var panel = new Panel { Height = 34, Width = Math.Max(120, _providerList.ClientSize.Width - SystemInformation.VerticalScrollBarWidth), Margin = new Padding(Theme.PadS, 2, Theme.PadS, 2), BackColor = Theme.Bg2 };
+            var panel = new Panel { Height = 32, Width = Math.Max(120, _providerList.ClientSize.Width - SystemInformation.VerticalScrollBarWidth), Margin = new Padding(Theme.PadS, 1, Theme.PadS, 1), BackColor = Theme.Bg2 };
             var name = new Label
             {
                 Text = DashboardModel.ProviderNames.GetValueOrDefault(row.Provider, row.Provider),
