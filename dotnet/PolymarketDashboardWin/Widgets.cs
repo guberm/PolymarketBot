@@ -186,14 +186,18 @@ public static class Widgets
 
         private void LayoutChildren()
         {
-            // bottom-anchored rhythm: bar ← sub ← value, value shrinks first
+            // bottom-anchored rhythm: bar ← sub ← value; every height comes from the font metrics,
+            // because fixed 16/26/14 boxes clipped digit descenders at 125% scaling
             var pad = Theme.CardPad;
+            var titleH = _title.Font.Height + 2;
+            var valueH = _value.Font.Height + 6;
+            var subH = _sub.Font.Height + 2;
             var barY = Height - Theme.PadS - 4;
-            var subY = barY - 16;
-            var valueY = Math.Max(pad + 12, subY - 32);
-            _title.SetBounds(pad, 2, Width - pad * 2, 16);
-            _value.SetBounds(pad, valueY, Width - pad * 2, Math.Max(26, subY - valueY - 2));
-            _sub.SetBounds(pad, subY, Width - pad * 2, 14);
+            var subY = barY - subH;
+            var valueY = Math.Max(pad + titleH + 2, subY - valueH);
+            _title.SetBounds(pad, 2, Width - pad * 2, titleH);
+            _value.SetBounds(pad, valueY, Width - pad * 2, Math.Max(valueH, subY - valueY - 2));
+            _sub.SetBounds(pad, subY, Width - pad * 2, subH);
             _barWrap.SetBounds(pad, barY, Width - pad * 2, 4);
         }
 
