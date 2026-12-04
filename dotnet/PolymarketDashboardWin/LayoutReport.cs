@@ -31,7 +31,9 @@ internal static class LayoutReport
                 var label = c is Widgets.Card card ? $"\"{card.Title}\"" : c.Text is { Length: > 0 } t ? $"\"{t}\"" : "";
                 var flags = new List<string>();
                 if (!c.Visible) flags.Add("hidden");
-                if (c.Width <= 0 || c.Height <= 0) flags.Add("zero");
+                // an empty label legitimately measures 0 until it has text — not a defect
+                var emptyLabel = c is Label { Text.Length: 0 };
+                if (!emptyLabel && (c.Width <= 0 || c.Height <= 0)) flags.Add("zero");
                 if (c.Right > parent.ClientSize.Width + 1 || c.Bottom > parent.ClientSize.Height + 1 ||
                     c.Left < -1 || c.Top < -1)
                     flags.Add($"escapes parent {parent.ClientSize.Width}x{parent.ClientSize.Height}");

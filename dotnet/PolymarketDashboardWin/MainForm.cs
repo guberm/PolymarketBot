@@ -374,6 +374,19 @@ public sealed class MainForm : Form
         chartsRow.SplitterMoved += (_, _) => SaveFraction("panel-chart-left-frac", chartsRow.SplitterDistance, chartsRow.Width);
         Load += (_, _) => ApplyPanelFractions();
         Resize += (_, _) => ApplyPanelFractions();
+        // a splitter keeps its default 50px until its own size settles, which is after the form's
+        // Load/Resize — without this the cards stay 50px tall
+        var applying = false;
+        void OnSplitSized(object? _, EventArgs __)
+        {
+            if (applying) return;
+            applying = true;
+            try { ApplyPanelFractions(); } finally { applying = false; }
+        }
+        left.SizeChanged += OnSplitSized;
+        bottom.SizeChanged += OnSplitSized;
+        histTrades.SizeChanged += OnSplitSized;
+        chartsRow.SizeChanged += OnSplitSized;
 
         void SaveFraction(string key, int distance, int total)
         {
