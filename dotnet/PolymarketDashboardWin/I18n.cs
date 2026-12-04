@@ -29,7 +29,7 @@ public static class I18n
         ["subInitial"] = "нач. {0}", ["subDeployed"] = "{0} в позициях", ["subTrades"] = "{0} сделок всего",
         ["subOpen"] = "{0} открыто", ["subHwm"] = "пик {0}", ["subClosed"] = "{0} / {1} закрыто",
         ["openPositions"] = "ОТКРЫТЫЕ ПОЗИЦИИ", ["tradeHistory"] = "ИСТОРИЯ СДЕЛОК",
-        ["cumulativePnl"] = "НАКОПЛЕННАЯ П/У", ["exposureByCategory"] = "ПОЗИЦИИ ПО КАТЕГОРИЯМ",
+        ["cumulativePnl"] = "П/У НАКОПЛЕННО", ["exposureByCategory"] = "ПОЗИЦИИ: КАТЕГОРИИ",
         ["riskLimits"] = "ЛИМИТЫ РИСКА", ["exitBreakdown"] = "ПРИЧИНЫ ВЫХОДА", ["liveLog"] = "ЖУРНАЛ",
         ["portfolioHistory"] = "ИСТОРИЯ ПОРТФЕЛЯ", ["historyEquity"] = "Капитал",
         ["historyDrawdown"] = "Просадка", ["historyApi"] = "API сегодня", ["attentionTitle"] = "ТРЕБУЕТ ВНИМАНИЯ",
