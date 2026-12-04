@@ -45,7 +45,7 @@ internal static class LayoutReport
                     flags.Add($"content {sc.DisplayRectangle.Height} > client {sc.ClientSize.Height}");
                 if (c is DataGridView g && g.Columns.Count > 0)
                 {
-                    var total = g.Columns.Cast<DataGridViewColumn>().Sum(col => col.Width);
+                    var total = g.Columns.Cast<DataGridViewColumn>().Where(col => col.Visible).Sum(col => col.Width);
                     if (total > g.ClientSize.Width) flags.Add($"columns {total} > client {g.ClientSize.Width}");
                 }
             Emit:
