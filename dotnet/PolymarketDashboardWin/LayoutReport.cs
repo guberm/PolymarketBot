@@ -22,10 +22,12 @@ internal static class LayoutReport
         sb.AppendLine($"form={form.Width}x{form.Height} client={form.ClientSize.Width}x{form.ClientSize.Height}");
         var problems = 0;
 
-        void Walk(Control parent, int depth)
+        var formClient = form.ClientSize;
+        void Walk(Control parent, int depth, int absTop)
         {
             foreach (Control c in parent.Controls)
             {
+                var childTop = absTop + c.Top;
                 var pad = new string(' ', depth * 2);
                 var kind = c.GetType().Name;
                 var label = c is Widgets.Card card ? $"\"{card.Title}\"" : c.Text is { Length: > 0 } t ? $"\"{t}\"" : "";
@@ -43,6 +45,11 @@ internal static class LayoutReport
                     flags.Add($"escapes parent {parent.ClientSize.Width}x{parent.ClientSize.Height}");
                 if (c is ScrollableControl { AutoScroll: false } sc && sc.DisplayRectangle.Height > sc.ClientSize.Height + 2)
                     flags.Add($"content {sc.DisplayRectangle.Height} > client {sc.ClientSize.Height}");
+                if (c.Bottom + absTop > formClient.Height + 1)
+                    flags.Add($"below viewport (bottom {c.Bottom + absTop} > {formClient.Height})");
+                if (c is Label { AutoEllipsis: true } lbl && lbl.Text.Length > 0 &&
+                    TextRenderer.MeasureText(lbl.Text, lbl.Font).Width > lbl.Width + 2)
+                    flags.Add($"text elided (\"{lbl.Text}\")");
                 if (c is DataGridView g && g.Columns.Count > 0)
                 {
                     var total = g.Columns.Cast<DataGridViewColumn>().Where(col => col.Visible).Sum(col => col.Width);
@@ -52,11 +59,11 @@ internal static class LayoutReport
                 if (flags.Count > 0) problems++;
                 sb.AppendLine($"{pad}{kind} {label} bounds={c.Left},{c.Top} {c.Width}x{c.Height}" +
                               (flags.Count > 0 ? "  << " + string.Join("; ", flags) : ""));
-                Walk(c, depth + 1);
+                Walk(c, depth + 1, childTop);
             }
         }
 
-        Walk(form, 0);
+        Walk(form, 0, 0);
         sb.Insert(0, $"problems={problems}\n");
         File.WriteAllText(outPath, sb.ToString());
         form.Close();
