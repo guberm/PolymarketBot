@@ -626,6 +626,18 @@ public sealed class MainForm : Form
             var columns = perRow > 1 ? host.ColumnCount : 1;
 
             host.SuspendLayout();
+            if (columns == 1)
+            {
+                // run every time: the first pass may find the host already single-column, and a
+                // card left in cell (1,row) still carried that column's x offset
+                foreach (Control child in host.Controls)
+                {
+                    var cell = host.GetPositionFromControl(child);
+                    if (cell.Row < 0) continue;
+                    host.SetColumnSpan(child, 1);
+                    if (cell.Column != 0) host.SetCellPosition(child, new TableLayoutPanelCellPosition(0, cell.Row));
+                }
+            }
             if (host.ColumnCount != columns)
             {
                 // a child left in column 1 kept that cell's x offset, so the stack alternated
