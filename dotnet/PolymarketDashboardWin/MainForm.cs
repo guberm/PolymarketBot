@@ -571,9 +571,31 @@ public sealed class MainForm : Form
             host.SuspendLayout();
             while (host.RowStyles.Count < host.RowCount) host.RowStyles.Add(new RowStyle(SizeType.Percent, 100f));
             while (host.ColumnStyles.Count < host.ColumnCount) host.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
+            // stacked cards get heights by content weight, otherwise a one-line alert card
+            // and a six-row table end up the same height and the table is clipped
+            double Weight(int row)
+            {
+                foreach (var child in host.Controls.Cast<Control>())
+                {
+                    if (!child.Visible) continue;
+                    var position = host.GetPositionFromControl(child);
+                    if (position.Row != row) continue;
+                    var key = _tiles.FirstOrDefault(pair => ReferenceEquals(pair.Value, child)).Key;
+                    return key switch
+                    {
+                        "risk" or "exit" => 1.6,
+                        "providers" => 1.1,
+                        _ => 1.0,
+                    };
+                }
+                return 1.0;
+            }
+
+            var weights = liveRows.ToDictionary(r => r, Weight);
+            var weightSum = weights.Values.DefaultIfEmpty(1).Sum();
             for (var r = 0; r < host.RowCount; r++)
                 host.RowStyles[r] = liveRows.Contains(r)
-                    ? new RowStyle(SizeType.Percent, 100f)
+                    ? new RowStyle(SizeType.Percent, (float)(weightSum > 0 ? weights[r] / weightSum * 100 : 100))
                     : new RowStyle(SizeType.Absolute, 0f);
             for (var c = 0; c < host.ColumnCount; c++)
                 host.ColumnStyles[c] = liveCols.Contains(c)
