@@ -17,7 +17,6 @@ internal static class LayoutReport
         // SetBounds alone was clamped (the audit rendered at the session-0 screen size);
         // setting ClientSize directly gives the requested content size
         form.ClientSize = new Size(width, height);
-        form.SetBounds(0, 0, form.Width, form.Height);
         var deadline = DateTime.UtcNow.AddMilliseconds(1200);
         while (DateTime.UtcNow < deadline) Application.DoEvents();
 
