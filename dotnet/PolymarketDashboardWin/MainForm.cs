@@ -1816,7 +1816,9 @@ public sealed class MainForm : Form
         GridRebind(_tradesGrid, () =>
         {
         // a refill drops the grid's sort; remember it and restore after
-        var sortColumn = _tradesGrid.SortedColumn?.Name ?? _settings.GetStr("trades-sort-col") is { Length: > 0 } saved ? saved : null;
+        var savedColumn = _settings.GetStr("trades-sort-col");
+        var sortColumn = _tradesGrid.SortedColumn?.Name
+                         ?? (savedColumn is { Length: > 0 } ? savedColumn : null);
         var sortDir = _tradesGrid.SortOrder == SortOrder.Descending ? ListSortDirection.Descending
             : _tradesGrid.SortOrder == SortOrder.Ascending ? ListSortDirection.Ascending
             : _settings.GetStr("trades-sort-dir") == "Descending" ? ListSortDirection.Descending : ListSortDirection.Ascending;
