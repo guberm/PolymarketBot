@@ -628,7 +628,14 @@ public sealed class MainForm : Form
             host.SuspendLayout();
             if (host.ColumnCount != columns)
             {
-                foreach (Control child in host.Controls) host.SetColumnSpan(child, 1);
+                // a child left in column 1 kept that cell's x offset, so the stack alternated
+                // between x=0 and x=<gap>; move every card to the single column
+                foreach (Control child in host.Controls)
+                {
+                    host.SetColumnSpan(child, 1);
+                    var cell = host.GetPositionFromControl(child);
+                    if (cell.Row >= 0) host.SetCellPosition(child, new TableLayoutPanelCellPosition(0, cell.Row));
+                }
                 host.ColumnCount = columns;
                 host.ColumnStyles.Clear();
                 for (var c = 0; c < columns; c++) host.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
@@ -674,6 +681,7 @@ public sealed class MainForm : Form
                 }
                 var want = naturals[r];
                 if (r == likely && free > 0) want += free / Math.Max(1, naturals.Count);
+                if (free < 0 && r == likely) want = Math.Max(46, want + free);
                 host.RowStyles[r] = new RowStyle(SizeType.Absolute, want);
             }
 
