@@ -428,10 +428,12 @@ public sealed class MainForm : Form
                 Remember(split);
             }
 
-            Place("panel-positions-frac", left, 0.30, 140, 300);
-            Place("panel-charts-frac", bottom, 0.55, 140, 140);
-            Place("panel-history-frac", histTrades, 0.50, 150, 96);
-            Place("panel-chart-left-frac", chartsRow, 0.55, 140, 150);
+            // a saved fraction must never squeeze a pane into a sliver: that is what left an
+            // empty-looking band (a collapsed card plus its scrollbar) between two tiles
+            Place("panel-positions-frac", left, 0.34, 200, 420);
+            Place("panel-charts-frac", bottom, 0.52, 200, 300);
+            Place("panel-history-frac", histTrades, 0.45, 150, 190);
+            Place("panel-chart-left-frac", chartsRow, 0.55, 150, 170);
         }
 
         void ScalePanelFractions()
