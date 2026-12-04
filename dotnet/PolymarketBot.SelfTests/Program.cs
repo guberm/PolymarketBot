@@ -180,14 +180,20 @@ Near(0, KalshiShadow.MatchScore(
 var walletConditionId = "0x" + new string('a', 64);
 var walletMarket = new MarketInfo { ConditionId = walletConditionId, Question = "Wallet flow?", Slug = "wallet-flow",
     TokenIdYes = "yes", TokenIdNo = "no", OutcomeYesPrice = .5, OutcomeNoPrice = .5 };
-using (var walletHttp = new HttpClient(new StaticResponseHandler($$"""
-[
-  {"conditionId":"{{walletConditionId}}","proxyWallet":"wallet-a","side":"BUY","outcome":"YES","size":10,"price":0.6,"timestamp":900},
-  {"conditionId":"{{walletConditionId}}","proxyWallet":"wallet-a","side":"BUY","outcome":"NO","size":20,"price":0.4,"timestamp":901},
-  {"conditionId":"{{walletConditionId}}","proxyWallet":"wallet-b","side":"SELL","outcome":"YES","size":5,"price":0.5,"timestamp":902},
-  {"conditionId":"{{walletConditionId}}","proxyWallet":"wallet-c","side":"SELL","outcome":"NO","size":4,"price":0.25,"timestamp":903}
-]
-""")))
+using (var walletHttp = new HttpClient(new CheckedResponseHandler($$"""
+{"data":[
+  {"condition_id":"{{walletConditionId}}","proxy_wallet":"wallet-a","side":"BUY","outcome":"YES","size":10,"price":0.6,"timestamp":900},
+  {"condition_id":"{{walletConditionId}}","proxy_wallet":"wallet-a","side":"BUY","outcome":"NO","size":20,"price":0.4,"timestamp":901},
+  {"condition_id":"{{walletConditionId}}","proxy_wallet":"wallet-b","side":"SELL","outcome":"YES","size":5,"price":0.5,"timestamp":902},
+  {"condition_id":"{{walletConditionId}}","proxy_wallet":"wallet-c","side":"SELL","outcome":"NO","size":4,"price":0.25,"timestamp":903}
+]}
+""", request =>
+{
+    if (request.RequestUri!.AbsolutePath != "/v2/trades")
+        throw new Exception($"Wallet flow must call the retired-safe v2 endpoint, got {request.RequestUri}");
+    if (!request.RequestUri.Query.Contains("condition=", StringComparison.Ordinal))
+        throw new Exception("Wallet flow must filter by condition id on v2");
+})))
 {
     var walletFlow = new WalletFlowShadow(new BotConfig
     {
@@ -826,6 +832,16 @@ sealed class StaticResponseHandler(string body) : HttpMessageHandler
 {
     protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(body) });
+}
+
+// Fails the self-test when the request does not look the way the live API requires.
+sealed class CheckedResponseHandler(string body, Action<HttpRequestMessage> check) : HttpMessageHandler
+{
+    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+    {
+        check(request);
+        return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(body) });
+    }
 }
 
 // Serves the endpoints touched while recovering a lost-response SELL intent:

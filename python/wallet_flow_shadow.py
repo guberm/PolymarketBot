@@ -28,9 +28,9 @@ class WalletFlowShadow:
         start = now - window_minutes * 60
         try:
             response = requests.get(
-                f"{self.config.wallet_flow_api_host.rstrip('/')}/trades",
+                f"{self.config.wallet_flow_api_host.rstrip('/')}/v2/trades",
                 params={
-                    "market": market.condition_id,
+                    "condition": market.condition_id,
                     "start": start,
                     "end": now,
                     "limit": max(1, min(self.config.wallet_flow_trades_limit, 10_000)),
@@ -40,7 +40,9 @@ class WalletFlowShadow:
             )
             response.raise_for_status()
             payload = response.json()
-            trades = payload if isinstance(payload, list) else []
+            trades = payload.get("data", []) if isinstance(payload, dict) else payload
+            if not isinstance(trades, list):
+                trades = []
             result = self._aggregate(trades, market.condition_id, start, now, window_minutes)
             log.info(
                 "Wallet-flow shadow: %d trades, $%.2f volume, imbalance=%+.2f",
@@ -63,7 +65,8 @@ class WalletFlowShadow:
         threshold = max(0.0, self.config.wallet_flow_large_trade_usd)
 
         for trade in trades:
-            if str(trade.get("conditionId", "")).lower() != condition_id.lower():
+            condition_value = trade.get("condition_id") or trade.get("conditionId") or ""
+            if str(condition_value).lower() != condition_id.lower():
                 continue
             timestamp = _number(trade.get("timestamp"))
             size = _number(trade.get("size"))
@@ -85,7 +88,7 @@ class WalletFlowShadow:
                 yes_volume += notional
             else:
                 no_volume += notional
-            wallet = str(trade.get("proxyWallet", "")).strip()
+            wallet = str(trade.get("proxy_wallet") or trade.get("proxyWallet") or "").strip()
             if wallet:
                 wallet_volume[wallet] += notional
             if notional >= threshold:

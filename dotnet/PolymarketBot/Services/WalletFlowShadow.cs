@@ -40,8 +40,8 @@ public sealed class WalletFlowShadow
         var windowMinutes = Math.Max(1, _config.WalletFlowWindowMinutes);
         var start = now - windowMinutes * 60L;
         var limit = Math.Clamp(_config.WalletFlowTradesLimit, 1, 10_000);
-        var url = $"{_config.WalletFlowApiHost.TrimEnd('/')}/trades" +
-                  $"?market={Uri.EscapeDataString(market.ConditionId)}&start={start}&end={now}" +
+        var url = $"{_config.WalletFlowApiHost.TrimEnd('/')}/v2/trades" +
+                  $"?condition={Uri.EscapeDataString(market.ConditionId)}&start={start}&end={now}" +
                   $"&limit={limit}&takerOnly=true";
         try
         {
@@ -70,10 +70,11 @@ public sealed class WalletFlowShadow
         var walletVolume = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
         var threshold = Math.Max(0, _config.WalletFlowLargeTradeUsd);
 
+        if (root.ValueKind == JsonValueKind.Object && root.TryGetProperty("data", out var data)) root = data;
         if (root.ValueKind == JsonValueKind.Array)
         foreach (var trade in root.EnumerateArray())
         {
-            if (!Text(trade, "conditionId").Equals(conditionId, StringComparison.OrdinalIgnoreCase)) continue;
+            if (!FirstText(trade, "condition_id", "conditionId").Equals(conditionId, StringComparison.OrdinalIgnoreCase)) continue;
             var timestamp = Number(trade, "timestamp");
             var size = Number(trade, "size");
             var price = Number(trade, "price");
@@ -90,7 +91,7 @@ public sealed class WalletFlowShadow
             tradeCount++;
             if (yesDirection) yesVolume += notional;
             else noVolume += notional;
-            var wallet = Text(trade, "proxyWallet").Trim();
+            var wallet = FirstText(trade, "proxy_wallet", "proxyWallet").Trim();
             if (wallet.Length > 0)
                 walletVolume[wallet] = walletVolume.GetValueOrDefault(wallet) + notional;
             if (notional >= threshold)
@@ -120,6 +121,17 @@ public sealed class WalletFlowShadow
         => element.TryGetProperty(property, out var value) && value.ValueKind == JsonValueKind.String
             ? value.GetString() ?? ""
             : "";
+
+    // Data API v2 renamed the trade fields to snake_case; accept the old v1 names too.
+    private static string FirstText(JsonElement element, params string[] properties)
+    {
+        foreach (var property in properties)
+        {
+            var text = Text(element, property);
+            if (text.Length > 0) return text;
+        }
+        return "";
+    }
 
     private static double Number(JsonElement element, string property)
     {
