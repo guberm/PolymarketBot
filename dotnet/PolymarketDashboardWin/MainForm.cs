@@ -623,7 +623,31 @@ public sealed class MainForm : Form
         exitCard.Body.Controls.Add(_exitList);
         upper.Controls.Add(exitCard, 1, 1);
 
+        // At ~350px the right column cannot hold two cards side by side: every title and value
+        // was elided into "Anthropic (Clau…" inside 160px cards. Stack them in one column there.
+        void ArrangeUpper()
+        {
+            var single = upper.Width > 0 && upper.Width < 620;
+            if (upper.ColumnCount == (single ? 1 : 2)) return;
+            upper.SuspendLayout();
+            upper.ColumnCount = single ? 1 : 2;
+            upper.RowCount = single ? 4 : 2;
+            upper.ColumnStyles.Clear();
+            upper.RowStyles.Clear();
+            for (var c = 0; c < upper.ColumnCount; c++)
+                upper.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f / upper.ColumnCount));
+            for (var r = 0; r < upper.RowCount; r++)
+                upper.RowStyles.Add(new RowStyle(SizeType.Percent, 100f / upper.RowCount));
+            upper.SetCellPosition(attentionCard, new TableLayoutPanelCellPosition(0, 0));
+            upper.SetCellPosition(providersCard, new TableLayoutPanelCellPosition(single ? 0 : 1, single ? 1 : 0));
+            upper.SetCellPosition(riskCard, new TableLayoutPanelCellPosition(0, single ? 2 : 1));
+            upper.SetCellPosition(exitCard, new TableLayoutPanelCellPosition(single ? 0 : 1, single ? 3 : 1));
+            upper.ResumeLayout(true);
+        }
+
         right.Panel1.Controls.Add(upper);
+        right.Panel1.SizeChanged += (_, _) => ArrangeUpper();
+        upper.SizeChanged += (_, _) => ArrangeUpper();
 
         // log card
         var logCard = new Widgets.Card(I18n.T("liveLog")) { Dock = DockStyle.Fill };
