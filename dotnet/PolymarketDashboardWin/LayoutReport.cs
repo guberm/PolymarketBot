@@ -80,6 +80,32 @@ internal static class LayoutReport
             form.RefreshAll().GetAwaiter().GetResult();
         }
         sw.Stop();
+        // every splitter must honour a move: nudge each one and confirm it stuck
+        var splits = new List<SplitContainer>();
+        void Collect(Control parent)
+        {
+            foreach (Control child in parent.Controls)
+            {
+                if (child is SplitContainer sc && sc.Panel1.Controls.Count + sc.Panel2.Controls.Count > 0) splits.Add(sc);
+                Collect(child);
+            }
+        }
+        Collect(form);
+        for (var i = 0; i < splits.Count; i++)
+        {
+            var split = splits[i];
+            var span = split.Orientation == Orientation.Vertical ? split.Width : split.Height;
+            var before = split.SplitterDistance;
+            var target = Math.Clamp(before + 40, 40, Math.Max(40, span - 40));
+            split.SplitterDistance = target;
+            Application.DoEvents();
+            var after = split.SplitterDistance;
+            var moved = after - before;
+            sb.AppendLine($"splitter[{i}] {split.Orientation} span={span} before={before} target={target} after={after} moved={moved}" +
+                          (Math.Abs(moved) < 20 ? "  << DID NOT MOVE" : moved < 0 ? "  << MOVED BACKWARDS" : ""));
+            if (Math.Abs(moved) < 20 || moved < 0) problems++;
+        }
+
         sb.AppendLine($"refresh_ms_avg={sw.ElapsedMilliseconds / (double)runs:F1} over {runs} runs");
         sb.Insert(0, $"problems={problems}\n");
         File.WriteAllText(outPath, sb.ToString());
