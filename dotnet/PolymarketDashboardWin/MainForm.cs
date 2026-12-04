@@ -289,8 +289,6 @@ public sealed class MainForm : Form
             Orientation = Orientation.Vertical,
             SplitterWidth = Theme.Splitter,
             FixedPanel = FixedPanel.None,
-            Panel1MinSize = minLeftWidth,
-            Panel2MinSize = minRightWidth,
             BackColor = Theme.Bg,
         };
 
