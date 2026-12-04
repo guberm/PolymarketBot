@@ -60,6 +60,21 @@ public sealed class DataStore : IDisposable
             if (File.Exists(Path.Combine(d.FullName, "data", "portfolio.json"))) return d.FullName;
         }
         if (File.Exists(Path.Combine(DefaultBotRoot, "polymarket_bot_config.json"))) return DefaultBotRoot;
+        // Portable drop beside the bot repo (Downloads\PolymarketDashboard next to
+        // Downloads\PolymarketBot): the hardcoded DefaultBotRoot is the work PC path and
+        // does not exist on every machine, which left the dashboard blank.
+        for (var d = new DirectoryInfo(startDir); d?.Parent is not null; d = d.Parent)
+        {
+            string[] siblings;
+            try { siblings = Directory.GetDirectories(d.Parent.FullName); }
+            catch { continue; }
+            foreach (var sibling in siblings)
+            {
+                if (string.Equals(sibling, d.FullName, StringComparison.OrdinalIgnoreCase)) continue;
+                if (File.Exists(Path.Combine(sibling, "polymarket_bot_config.json"))) return sibling;
+                if (File.Exists(Path.Combine(sibling, "data", "portfolio.json"))) return sibling;
+            }
+        }
         return "";
     }
 
