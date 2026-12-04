@@ -449,6 +449,47 @@ public sealed class MainForm : Form
         Shown += (_, _) => ApplyPanelFractions();
     }
 
+    /// <summary>Distributes width across the visible columns so the sum fits the grid: the first
+    /// column keeps a share, the rest get their widest cell, then everything scales down if needed.</summary>
+    private static void FitColumns(DataGridView grid, double firstShare)
+    {
+        if (grid.Columns.Count == 0) return;
+        var visible = grid.Columns.Cast<DataGridViewColumn>().Where(col => col.Visible).ToList();
+        if (visible.Count == 0) return;
+        var available = grid.ClientSize.Width - SystemInformation.VerticalScrollBarWidth;
+        if (available < 120) return;
+        var font = grid.ColumnHeadersDefaultCellStyle.Font ?? grid.Font;
+
+        int Need(DataGridViewColumn col)
+        {
+            var need = Math.Max(col.HeaderText.Contains('$') ? 58 : 40,
+                TextRenderer.MeasureText(col.HeaderText, font).Width + 8);
+            foreach (DataGridViewRow row in grid.Rows.Cast<DataGridViewRow>().Take(20))
+            {
+                var text = row.Cells[col.Index].FormattedValue?.ToString();
+                if (string.IsNullOrEmpty(text)) continue;
+                need = Math.Max(need, TextRenderer.MeasureText(text, grid.Font).Width + 14);
+            }
+            return need;
+        }
+
+        var others = visible.Skip(1).ToList();
+        if (others.Count == 0) { visible[0].Width = available; return; }
+        var needOthers = others.Sum(Need);
+        var first = Math.Max(110, (int)(available * firstShare));
+        if (first + needOthers > available) first = Math.Max(90, available - needOthers);
+        visible[0].Width = first;
+        var spare = Math.Max(0, available - first - needOthers);
+        foreach (var col in others) col.Width = Need(col) + spare / others.Count;
+
+        var total = visible.Sum(col => col.Width);
+        if (total > available)
+        {
+            var scale = available / (double)total;
+            foreach (var col in visible) col.Width = Math.Max(28, (int)(col.Width * scale));
+        }
+    }
+
     /// <summary>Registers a card as a movable/visible tile and wires its expand toggle.</summary>
     private void RegisterTile(string key, Widgets.Card card)
     {
