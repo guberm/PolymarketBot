@@ -964,6 +964,16 @@ public sealed class MainForm : Form
     {
         try
         {
+            // Stamp FIRST: re-reading 2000 trades + 2000 estimates and re-rendering cost ~550ms,
+            // and the file watcher fires far more often than the data changes.
+            var sig = _store.DataStamp() + "|" + I18n.Lang;
+            if (sig == _lastRenderSig)
+            {
+                _lastUpdated.Text = I18n.Tf("updatedAt", DateTime.Now.ToLongTimeString());
+                return;
+            }
+            _lastRenderSig = sig;
+
             _config = _store.ReadConfig();
             _portfolio = _store.ReadPortfolio();
             if (_portfolio.HasValue) _store.RecordHistory(_portfolio);
@@ -971,15 +981,6 @@ public sealed class MainForm : Form
             _estimates = _store.ReadEstimates();
             _pendingOrders = _store.ReadPendingOrders();
             _equityHistory = _store.ReadEquityHistory();
-
-            // перерисовка только когда данные реально изменились
-            var sig = _store.DataStamp() + "|" + I18n.Lang;
-            if (sig != null && sig == _lastRenderSig)
-            {
-                _lastUpdated.Text = I18n.Tf("updatedAt", DateTime.Now.ToLongTimeString());
-                return;
-            }
-            if (sig != null) _lastRenderSig = sig;
             RenderStats();
             RenderCategoryFilters();
             RenderPositions();
