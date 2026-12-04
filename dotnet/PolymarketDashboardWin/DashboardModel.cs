@@ -153,7 +153,7 @@ public static class DashboardModel
 
         if (portfolio.HasValue && TryGet(portfolio.Value, "is_halted", out var h) && h.ValueKind == JsonValueKind.True)
             items.Add(new AttentionItem("halted", "critical", "Trading halted",
-                "A portfolio risk limit stopped new trading."));
+                I18n.T("attnDetailHalted")));
 
         foreach (var order in pendingOrders)
         {
@@ -161,7 +161,7 @@ public static class DashboardModel
                 : TryGet(order, "order_id", out var oi) ? oi.GetString()
                 : TryGet(order, "condition_id", out var ci) ? ci.GetString() : "unknown";
             items.Add(new AttentionItem("pending_order", "critical", "Order needs reconciliation",
-                $"Pending live order {id}."));
+                I18n.Tf("attnDetailPending", id)));
         }
 
         var maxAge = TryGet(config, "max_quote_age_seconds", out var ma) && ma.ValueKind == JsonValueKind.Number
@@ -173,15 +173,15 @@ public static class DashboardModel
             {
                 var reasons = new List<string>();
                 var failures = TryGet(pos, "quote_failures", out var qf) && qf.ValueKind == JsonValueKind.Number ? qf.GetDouble() : 0;
-                if (failures > 0) reasons.Add($"{failures} quote failures");
+                if (failures > 0) reasons.Add(I18n.Tf("attnQuoteFailures", failures));
                 var age = TryGet(pos, "quote_age_seconds", out var qa) && qa.ValueKind == JsonValueKind.Number ? qa.GetDouble() : 0;
-                if (age > maxAge) reasons.Add($"quote age {age:0.0}s");
+                if (age > maxAge) reasons.Add(I18n.Tf("attnQuoteAge", age));
                 var depthComplete = !TryGet(pos, "book_depth_complete", out var bd) || bd.ValueKind != JsonValueKind.False;
                 var liqPrice = TryGet(pos, "liquidation_limit_price", out var lp) && lp.ValueKind == JsonValueKind.Number ? lp.GetDouble() : 0;
-                if (!depthComplete || liqPrice <= 0) reasons.Add("liquidation depth unavailable");
+                if (!depthComplete || liqPrice <= 0) reasons.Add(I18n.T("attnLiqDepth"));
                 if (reasons.Count > 0)
                     items.Add(new AttentionItem("quote_health", "warning",
-                        TryGet(pos, "question", out var q) ? q.GetString() ?? "Position quote degraded" : "Position quote degraded",
+                        TryGet(pos, "question", out var q) ? q.GetString() ?? I18n.T("attnQuoteDegraded") : I18n.T("attnQuoteDegraded"),
                         string.Join(", ", reasons) + "."));
             }
         }
@@ -192,7 +192,7 @@ public static class DashboardModel
         if (!costTrackingOff && dailyBudget > 0 && dailyCost >= dailyBudget * 0.8)
             items.Add(new AttentionItem("api_budget", dailyCost >= dailyBudget ? "critical" : "warning",
                 "API budget nearly exhausted",
-                $"${dailyCost:0.00} of ${dailyBudget:0.00} used today."));
+                I18n.Tf("attnApiUsed", dailyCost.ToString("0.00"), dailyBudget.ToString("0.00"))));
 
         var recent = logs.Where(l => nowMs - l.TimestampMs <= 60 * 60 * 1000).ToList();
         var errors = recent.Where(l => l.Level is "ERROR" or "CRITICAL").ToList();
@@ -201,13 +201,13 @@ public static class DashboardModel
             var last = errors[^1];
             items.Add(new AttentionItem("recent_error",
                 last.Level == "CRITICAL" ? "critical" : "warning",
-                $"{errors.Count} recent error{(errors.Count == 1 ? "" : "s")}",
+                I18n.Tf("attnRecentErrors", errors.Count),
                 last.Message.Length > 180 ? last.Message[..180] : last.Message));
         }
         var rateLimits = recent.Where(l => Regex.IsMatch(l.Message, @"\b429\b|rate.?limit", RegexOptions.IgnoreCase)).ToList();
         if (rateLimits.Count > 0)
             items.Add(new AttentionItem("rate_limit", "warning", "Provider rate limiting",
-                $"{rateLimits.Count} rate-limit event{(rateLimits.Count == 1 ? "" : "s")} in the last hour."));
+                I18n.Tf("attnRateLimits", rateLimits.Count)));
 
         return items;
     }

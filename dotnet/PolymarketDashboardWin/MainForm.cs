@@ -623,11 +623,15 @@ public sealed class MainForm : Form
             col.ValueType = type;
             col.SortMode = DataGridViewColumnSortMode.Automatic;
             col.Width = width;
+            // fill the pane instead of overflowing it: the 13 columns are wider than the card at 1536px
+            col.FillWeight = width;
+            col.MinimumWidth = 44;
             col.DefaultCellStyle.Alignment = type == typeof(string)
                 ? DataGridViewContentAlignment.MiddleLeft
                 : DataGridViewContentAlignment.MiddleRight;
         }
         _positionsGrid.CellClick += PositionsGrid_CellClick;
+        _positionsGrid.AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill;
         StyleGrid(_positionsGrid);
 
         card.Body.Controls.Add(_positionsGrid);
@@ -1701,13 +1705,11 @@ public sealed class MainForm : Form
         I18n.Lang = I18n.Lang == "ru" ? "en" : "ru";
         _settings.Set("lang", JsonSerializer.SerializeToNode(I18n.Lang));
         _settings.Save();
-        _langBtn.Text = I18n.Lang == "ru" ? "EN" : "RU";
-        // re-render dynamic content with the new language
-        _ = RefreshAll();
-        UpdateBotStatusBadge();
-        _haltedBadge.Set(I18n.T("statusHalted"), Theme.Amber, Theme.Amber2);
-        _statusBadge.Set(_botRunning ? I18n.T("statusRunning") : I18n.T("statusStopped"),
-            _botRunning ? Theme.Green : Theme.Text2, _botRunning ? Theme.Green2 : Theme.Bg3);
+        // Card titles, grid headers, tabs and toolbar buttons are created once at startup and
+        // never re-read I18n, so a partial refresh left most of the UI in the old language.
+        // A restart re-creates every label; the bot runs in its own process and is unaffected.
+        Application.Restart();
+        Environment.Exit(0);
     }
 
     private void ToggleTheme()

@@ -234,9 +234,12 @@ public static class Widgets
 
         private void LayoutChildren()
         {
-            // label gets 60% (smaller font), value 40% — no collision, less ellipsis
-            _label.SetBounds(0, 0, Math.Max(40, Width * 6 / 10), 16);
-            _val.SetBounds(Math.Max(40, Width * 6 / 10), 0, Math.Max(40, Width - Width * 6 / 10), 16);
+            // the value needs whatever its own text measures; the label gets the rest,
+            // otherwise "68.1% / 100%" is elided to "68.1% /" at narrow widths
+            var valueWidth = Math.Min(Width, Math.Max(56,
+                TextRenderer.MeasureText(_val.Text, _val.Font).Width + 6));
+            _label.SetBounds(0, 0, Math.Max(40, Width - valueWidth), 16);
+            _val.SetBounds(Math.Max(40, Width - valueWidth), 0, valueWidth, 16);
             _track.SetBounds(0, 20, Width, 6);
         }
 
@@ -245,18 +248,20 @@ public static class Widgets
             _label.Text = label;
             _val.Text = val;
             _val.ForeColor = valColor;
+            LayoutChildren();
+            _track.Controls.Clear();
+            var fillWidth = (int)Math.Clamp(frac * _track.Width, 0, _track.Width);
+            if (fillWidth <= 0) return;
             var fill = new Panel
             {
-                Width = (int)Math.Clamp(frac * _track.Width, 0, _track.Width),
-                Height = 6,
+                Width = fillWidth,
+                Height = _track.Height,
                 BackColor = hasLimit
                     ? frac > 0.85 ? Theme.Red : frac > 0.6 ? Theme.Amber : Theme.Green
                     : Theme.Green,
                 Location = Point.Empty,
             };
-            _track.Controls.Clear();
             _track.Controls.Add(fill);
-            LayoutChildren();
         }
 
         protected override void OnVisibleChanged(EventArgs e)
