@@ -1,0 +1,58 @@
+using System.Text;
+
+namespace PolymarketDashboard;
+
+/// <summary>
+/// Measures the built form instead of guessing from screenshots: every control's bounds,
+/// flagged when it escapes its parent or collapses, plus per-pane overflow of scrollables.
+/// </summary>
+internal static class LayoutReport
+{
+    public static int Run(string outPath, int width, int height)
+    {
+        var form = new MainForm();
+        form.Show();
+        form.MinimumSize = Size.Empty;
+        form.SetBounds(0, 0, width, height);
+        var deadline = DateTime.UtcNow.AddMilliseconds(1200);
+        while (DateTime.UtcNow < deadline) Application.DoEvents();
+
+        var sb = new StringBuilder();
+        sb.AppendLine($"form={form.Width}x{form.Height} client={form.ClientSize.Width}x{form.ClientSize.Height}");
+        var problems = 0;
+
+        void Walk(Control parent, int depth)
+        {
+            foreach (Control c in parent.Controls)
+            {
+                var pad = new string(' ', depth * 2);
+                var kind = c.GetType().Name;
+                var label = c is Widgets.Card card ? $"\"{card.Title}\"" : c.Text is { Length: > 0 } t ? $"\"{t}\"" : "";
+                var flags = new List<string>();
+                if (!c.Visible) flags.Add("hidden");
+                if (c.Width <= 0 || c.Height <= 0) flags.Add("zero");
+                if (c.Right > parent.ClientSize.Width + 1 || c.Bottom > parent.ClientSize.Height + 1 ||
+                    c.Left < -1 || c.Top < -1)
+                    flags.Add($"escapes parent {parent.ClientSize.Width}x{parent.ClientSize.Height}");
+                if (c is ScrollableControl { AutoScroll: false } sc && sc.DisplayRectangle.Height > sc.ClientSize.Height + 2)
+                    flags.Add($"content {sc.DisplayRectangle.Height} > client {sc.ClientSize.Height}");
+                if (c is DataGridView g && g.Columns.Count > 0)
+                {
+                    var total = g.Columns.Cast<DataGridViewColumn>().Sum(col => col.Width);
+                    if (total > g.ClientSize.Width) flags.Add($"columns {total} > client {g.ClientSize.Width}");
+                }
+                if (flags.Count > 0) problems++;
+                sb.AppendLine($"{pad}{kind} {label} bounds={c.Left},{c.Top} {c.Width}x{c.Height}" +
+                              (flags.Count > 0 ? "  << " + string.Join("; ", flags) : ""));
+                Walk(c, depth + 1);
+            }
+        }
+
+        Walk(form, 0);
+        sb.Insert(0, $"problems={problems}\n");
+        File.WriteAllText(outPath, sb.ToString());
+        form.Close();
+        Console.WriteLine($"problems={problems} report={outPath}");
+        return 0;
+    }
+}

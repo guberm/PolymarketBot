@@ -28,6 +28,21 @@ internal static class Program
         if (args.Contains("--selftest"))
             return SafeRun("selftest", SelfTest.Run);
 
+        if (args.Contains("--layout-report"))
+        {
+            var index = Array.IndexOf(args, "--layout-report");
+            var outPath = args.Length > index + 1 ? args[index + 1] : Path.Combine(Path.GetTempPath(), "pmb-layout-report.txt");
+            var size = (W: 1344, H: 784);
+            var sizeArg = args.Length > index + 2 ? args[index + 2] : null;
+            if (sizeArg is { Length: > 2 } && sizeArg.Contains('x'))
+            {
+                var parts = sizeArg.Split('x');
+                if (parts.Length == 2 && int.TryParse(parts[0], out var w) && int.TryParse(parts[1], out var h))
+                    size = (w, h);
+            }
+            return SafeRun("layout-report", () => LayoutReport.Run(outPath, size.W, size.H));
+        }
+
         if (args.Contains("--layout-audit"))
         {
             var index = Array.IndexOf(args, "--layout-audit");
