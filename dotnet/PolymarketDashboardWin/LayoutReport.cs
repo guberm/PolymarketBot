@@ -21,14 +21,19 @@ internal static class LayoutReport
         form.PerformLayout();
         Application.DoEvents();
         form.PerformLayout();
+        var sb = new StringBuilder();
+        var problems = 0;
+        sb.AppendLine($"form={form.Width}x{form.Height} client={form.ClientSize.Width}x{form.ClientSize.Height}");
         // Apply persisted tile visibility as the live UI does after the user clicks Tiles;
         // otherwise this report always audits the default all-visible layout.
         typeof(MainForm).GetMethod("ApplyTileVisibility",
             System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)?.Invoke(form, null);
         form.PerformLayout();
         Application.DoEvents();
-        // Prove the reported hole case: when both chart tiles are hidden, their outer stack
-        // pane must also collapse instead of preserving the chart splitter's empty height.
+        var deadline = DateTime.UtcNow.AddMilliseconds(1200);
+        while (DateTime.UtcNow < deadline) Application.DoEvents();
+
+        // Regression gate: both chart tiles hidden must collapse the outer charts pane.
         var tileField = typeof(MainForm).GetField("_tiles",
             System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
         if (tileField?.GetValue(form) is IDictionary<string, Widgets.Card> tiles &&
@@ -47,12 +52,6 @@ internal static class LayoutReport
                 sb.AppendLine($"TILE_GAP: pnl/category hidden, but parent stack reserves {outer.Panel1.Height}px");
             }
         }
-        var deadline = DateTime.UtcNow.AddMilliseconds(1200);
-        while (DateTime.UtcNow < deadline) Application.DoEvents();
-
-        var sb = new StringBuilder();
-        sb.AppendLine($"form={form.Width}x{form.Height} client={form.ClientSize.Width}x{form.ClientSize.Height}");
-        var problems = 0;
 
         var formClient = form.ClientSize;
         void Walk(Control parent, int depth, int absTop)
