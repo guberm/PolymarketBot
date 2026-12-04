@@ -417,6 +417,38 @@ public sealed class MainForm : Form
         }
     }
 
+    /// <summary>Distributes width across the visible columns so the sum always fits the grid:
+    /// the first column keeps a share, the rest get their header width, then everything is scaled
+    /// down if the total still exceeds the client area.</summary>
+    private static void FitColumns(DataGridView grid, double firstShare)
+    {
+        if (grid.Columns.Count == 0) return;
+        var visible = grid.Columns.Cast<DataGridViewColumn>().Where(col => col.Visible).ToList();
+        if (visible.Count == 0) return;
+        var available = grid.ClientSize.Width - SystemInformation.VerticalScrollBarWidth;
+        if (available < 120) return;
+        var font = grid.ColumnHeadersDefaultCellStyle.Font ?? grid.Font;
+        int Need(DataGridViewColumn col) =>
+            Math.Max(col.HeaderText.Contains('$') ? 58 : 40,
+                     TextRenderer.MeasureText(col.HeaderText, font).Width + 8);
+
+        var others = visible.Skip(1).ToList();
+        var needOthers = others.Sum(Need);
+        var first = Math.Max(110, (int)(available * firstShare));
+        if (first + needOthers > available) first = Math.Max(90, available - needOthers);
+        visible[0].Width = first;
+
+        var spare = Math.Max(0, available - first - needOthers);
+        foreach (var col in others) col.Width = Need(col) + spare / others.Count;
+
+        var total = visible.Sum(col => col.Width);
+        if (total > available)
+        {
+            var scale = available / (double)total;
+            foreach (var col in visible) col.Width = Math.Max(28, (int)(col.Width * scale));
+        }
+    }
+
     private void BuildHistoryTabs(Widgets.Card card)
     {
         var modes = new[] { ("equity", "historyEquity"), ("drawdown", "historyDrawdown"), ("api", "historyApi") };
@@ -504,6 +536,9 @@ public sealed class MainForm : Form
         _tradesGrid.AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.None;
         _tradesGrid.ScrollBars = ScrollBars.None;
         _tradesGrid.RowTemplate.Height = 24;
+        void FitTradeColumns() => FitColumns(_tradesGrid, 0.40);
+        _tradesGrid.SizeChanged += (_, _) => FitTradeColumns();
+        FitTradeColumns();
         StyleGrid(_tradesGrid);
         card.Body.Controls.Add(_tradesGrid);
     }
@@ -669,31 +704,12 @@ public sealed class MainForm : Form
         }
         void FitPositionColumns()
         {
-            if (_positionsGrid.Columns.Count == 0) return;
+            // below 460px the entry/current/shares/edge columns collapse into "…"; the details
+            // dialog still has the full row
             var narrow = _positionsGrid.ClientSize.Width < 460;
-            // Entry/Current/Shares/Edge collapse into "…" below 460px; the details dialog has them
             foreach (var index in new[] { 2, 3, 4, 8 })
                 if (index < _positionsGrid.Columns.Count) _positionsGrid.Columns[index].Visible = !narrow;
-            // DataGridViewAutoSizeColumnsMode.Fill leaves stale widths after columns are hidden,
-            // so the visible columns are distributed explicitly
-            var visible = _positionsGrid.Columns.Cast<DataGridViewColumn>().Where(col => col.Visible).ToList();
-            var available = _positionsGrid.ClientSize.Width - SystemInformation.VerticalScrollBarWidth;
-            if (visible.Count == 0 || available <= 0) return;
-            var others = visible.Skip(1).ToList();
-            if (others.Count == 0) return;
-            // each column gets at least room for its own header text, the market column takes the rest
-            var headerFont = _positionsGrid.ColumnHeadersDefaultCellStyle.Font ?? _positionsGrid.Font;
-            var needed = others.Sum(col => TextRenderer.MeasureText(col.HeaderText, headerFont).Width + 10);
-            var marketWidth = Math.Max(120, available - needed);
-            visible[0].Width = marketWidth;
-            var spare = Math.Max(0, available - marketWidth - needed);
-            var each = others.Count > 0 ? spare / others.Count : 0;
-            foreach (var column in others)
-            {
-                // money columns must fit "-$29.25"; header width alone leaves them at "+…"
-                var minWidth = column.HeaderText.Contains('$') ? 62 : 34;
-                column.Width = Math.Max(minWidth, TextRenderer.MeasureText(column.HeaderText, headerFont).Width + 10 + each);
-            }
+            FitColumns(_positionsGrid, 0.42);
         }
         _positionsGrid.SizeChanged += (_, _) => FitPositionColumns();
         FitPositionColumns();
