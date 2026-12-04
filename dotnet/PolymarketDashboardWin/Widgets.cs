@@ -105,7 +105,7 @@ public static class Widgets
             Controls.Add(_header);
         }
 
-        public void SetTitle(string text) { _titleLabel.Text = text; }
+        public void SetTitle(string text) { _titleLabel.Text = text; _titleLabel.Visible = text.Length > 0; }
 
         protected override void OnResize(EventArgs eventargs)
         {

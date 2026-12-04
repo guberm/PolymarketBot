@@ -348,7 +348,7 @@ public sealed class MainForm : Form
         var historyCard = new Widgets.Card(I18n.T("portfolioHistory")) { Dock = DockStyle.Fill };
         // the three tabs need the header row for themselves: with the title alongside them the
         // header wrapped to 56px and left the chart a 17px body
-        historyCard._titleLabel.Visible = false;
+        historyCard.SetTitle("");
         BuildHistoryTabs(historyCard);
         _historyChart.Dock = DockStyle.Fill;
         _historySummary.Dock = DockStyle.Bottom;
