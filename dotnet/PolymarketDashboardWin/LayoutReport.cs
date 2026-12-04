@@ -65,6 +65,14 @@ internal static class LayoutReport
         }
 
         Walk(form, 0, 0);
+
+        // refresh cost: file-watcher bursts and the 8s timer both go through RefreshAll
+        var sw = new System.Diagnostics.Stopwatch();
+        var runs = 5;
+        sw.Start();
+        for (var i = 0; i < runs; i++) form.RefreshAll().GetAwaiter().GetResult();
+        sw.Stop();
+        sb.AppendLine($"refresh_ms_avg={sw.ElapsedMilliseconds / (double)runs:F1} over {runs} runs");
         sb.Insert(0, $"problems={problems}\n");
         File.WriteAllText(outPath, sb.ToString());
         form.Close();
