@@ -97,6 +97,18 @@ internal static class LayoutReport
             }
         }
         Collect(form);
+        // Regression gate: when both charts in the upper half of the lower stack are hidden,
+        // their SplitContainer must not keep a full-height empty Panel1 (the visible "hole").
+        foreach (var chartHost in splits.Where(sc => sc.Orientation == Orientation.Vertical &&
+                     sc.Panel1Collapsed && sc.Panel2Collapsed))
+        {
+            if (chartHost.Parent is SplitterPanel chartPanel && chartPanel.Parent is SplitContainer stack &&
+                ReferenceEquals(stack.Panel1, chartPanel) && !stack.Panel1Collapsed)
+            {
+                problems++;
+                sb.AppendLine($"TILE_GAP: both chart tiles hidden but parent stack still reserves {chartHost.Height}px");
+            }
+        }
         for (var i = 0; i < splits.Count; i++)
         {
             var split = splits[i];
