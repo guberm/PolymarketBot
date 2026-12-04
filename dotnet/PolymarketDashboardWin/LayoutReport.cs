@@ -21,6 +21,12 @@ internal static class LayoutReport
         form.PerformLayout();
         Application.DoEvents();
         form.PerformLayout();
+        // Apply persisted tile visibility as the live UI does after the user clicks Tiles;
+        // otherwise this report always audits the default all-visible layout.
+        typeof(MainForm).GetMethod("ApplyTileVisibility",
+            System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)?.Invoke(form, null);
+        form.PerformLayout();
+        Application.DoEvents();
         var deadline = DateTime.UtcNow.AddMilliseconds(1200);
         while (DateTime.UtcNow < deadline) Application.DoEvents();
 
