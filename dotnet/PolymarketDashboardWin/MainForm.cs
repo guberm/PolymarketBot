@@ -635,32 +635,48 @@ public sealed class MainForm : Form
             }
             while (host.RowStyles.Count < host.RowCount) host.RowStyles.Add(new RowStyle(SizeType.Percent, 100f));
             while (host.ColumnStyles.Count < host.ColumnCount) host.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
-            // stacked cards get heights by content weight, otherwise a one-line alert card
-            // and a six-row table end up the same height and the table is clipped
-            double Weight(int row)
+            // Stacked cards get the height their content actually needs and the leftover goes
+            // to the busiest card. Equal or weighted rows left the one-line alert card mostly
+            // empty — the "hole" between tiles the owner kept seeing.
+            int Natural(Control card)
             {
-                foreach (var child in host.Controls.Cast<Control>())
+                var height = Theme.UiSmall.Height + Theme.PadS * 2;
+                foreach (var body in card.Controls.OfType<Control>())
                 {
-                    if (!child.Visible) continue;
-                    var position = host.GetPositionFromControl(child);
-                    if (position.Row != row) continue;
-                    var key = _tiles.FirstOrDefault(pair => ReferenceEquals(pair.Value, child)).Key;
-                    return key switch
-                    {
-                        "risk" or "exit" => 1.6,
-                        "providers" => 1.1,
-                        _ => 1.0,
-                    };
+                    var rows = body.Controls.Cast<Control>().Count(c => c.Visible);
+                    if (rows == 0) continue;
+                    var rowHeight = body.Controls.Cast<Control>().Where(c => c.Visible)
+                        .Max(c => Math.Max(c.MinimumSize.Height, c.Height));
+                    height += rows * Math.Max(rowHeight, Theme.UiSmall.Height + 4);
                 }
-                return 1.0;
+                return Math.Max(46, height);
             }
 
-            var weights = liveRows.ToDictionary(r => r, Weight);
-            var weightSum = weights.Values.DefaultIfEmpty(1).Sum();
+            var naturals = new Dictionary<int, int>();
+            foreach (var r in liveRows)
+            {
+                var card = host.Controls.Cast<Control>().FirstOrDefault(c =>
+                    c.Visible && host.GetPositionFromControl(c).Row == r);
+                naturals[r] = card is null ? 60 : Natural(card);
+            }
+
+            var gapTotal = liveRows.Count * Theme.CardGap;
+            var free = host.ClientSize.Height - gapTotal - naturals.Values.Sum();
+            var likely = naturals.Count > 0 ? naturals.MaxBy(kv => kv.Value).Key : -1;
             for (var r = 0; r < host.RowCount; r++)
-                host.RowStyles[r] = liveRows.Contains(r)
-                    ? new RowStyle(SizeType.Percent, (float)(weightSum > 0 ? weights[r] / weightSum * 100 : 100))
-                    : new RowStyle(SizeType.Absolute, 0f);
+            {
+                if (!liveRows.Contains(r)) { host.RowStyles[r] = new RowStyle(SizeType.Absolute, 0f); continue; }
+                if (columns > 1)
+                {
+                    // side-by-side cards: equal halves fill the width, so equal rows are right
+                    host.RowStyles[r] = new RowStyle(SizeType.Percent, 100f);
+                    continue;
+                }
+                var want = naturals[r];
+                if (r == likely && free > 0) want += free / Math.Max(1, naturals.Count);
+                host.RowStyles[r] = new RowStyle(SizeType.Absolute, want);
+            }
+
             for (var c = 0; c < host.ColumnCount; c++)
                 host.ColumnStyles[c] = liveCols.Contains(c)
                     ? new ColumnStyle(SizeType.Percent, 100f)
