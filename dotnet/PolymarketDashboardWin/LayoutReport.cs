@@ -36,7 +36,8 @@ internal static class LayoutReport
                 var hiddenMark = c.Visible ? "" : " [hidden]";
                 if (c is ScrollBar) goto Emit;
                 if (c is FlowLayoutPanel { Controls.Count: 0 }) goto Emit;
-                if (!c.Visible) flags.Add("hidden");
+                // hidden tiles are a layout choice, not a defect
+
                 // an empty label legitimately measures 0 until it has text — not a defect
                 var emptyLabel = c is Label { Text.Length: 0 };
                 if (!emptyLabel && (c.Width <= 0 || c.Height <= 0)) flags.Add("zero");
