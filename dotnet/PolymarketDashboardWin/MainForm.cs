@@ -410,7 +410,7 @@ public sealed class MainForm : Form
 
             Apply("panel-positions-frac", left, 0.34, 140, 200);
             Apply("panel-charts-frac", bottom, 0.55, 140, 140);
-            Apply("panel-history-frac", histTrades, 0.55, 90, 90);
+            Apply("panel-history-frac", histTrades, 0.45, 110, 80);
             var chartFrac = _settings.GetDouble("panel-chart-left-frac", 0.55);
             if (chartsRow.Width > 460)
                 chartsRow.SplitterDistance = Math.Clamp((int)Math.Round(chartsRow.Width * chartFrac), 220, chartsRow.Width - 226);
@@ -679,12 +679,14 @@ public sealed class MainForm : Form
             var visible = _positionsGrid.Columns.Cast<DataGridViewColumn>().Where(col => col.Visible).ToList();
             var available = _positionsGrid.ClientSize.Width - SystemInformation.VerticalScrollBarWidth;
             if (visible.Count == 0 || available <= 0) return;
-            var market = visible[0];
-            var rest = Math.Max(0, available - Math.Max(140, available * 2 / 5));
             var others = visible.Skip(1).ToList();
-            market.Width = Math.Max(120, available - rest);
             if (others.Count == 0) return;
-            var each = Math.Max(30, rest / others.Count);
+            // market gets ~42%, the numeric columns share the rest — a fixed 140px slice left
+            // each number column ~16px wide, which is what produced "$…" in every cell
+            var marketWidth = (int)Math.Round(available * 0.42);
+            var rest = available - marketWidth;
+            visible[0].Width = Math.Max(120, marketWidth);
+            var each = Math.Max(34, rest / others.Count);
             foreach (var column in others) column.Width = each;
         }
         _positionsGrid.SizeChanged += (_, _) => FitPositionColumns();

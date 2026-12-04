@@ -181,7 +181,7 @@ public static class Widgets
             var subY = barY - 16;
             var valueY = Math.Max(pad + 12, subY - 32);
             _title.SetBounds(pad, 2, Width - pad * 2, 16);
-            _value.SetBounds(pad, valueY, Width - pad * 2, Math.Max(18, subY - valueY - 2));
+            _value.SetBounds(pad, valueY, Width - pad * 2, Math.Max(26, subY - valueY - 2));
             _sub.SetBounds(pad, subY, Width - pad * 2, 14);
             _barWrap.SetBounds(pad, barY, Width - pad * 2, 4);
         }
