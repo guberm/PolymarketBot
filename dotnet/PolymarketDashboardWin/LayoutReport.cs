@@ -33,7 +33,7 @@ internal static class LayoutReport
                 var label = c is Widgets.Card card ? $"\"{card.Title}\"" : c.Text is { Length: > 0 } t ? $"\"{t}\"" : "";
                 var flags = new List<string>();
                 // framework scrollbars of a grid and empty flow panels are not defects
-                if (!c.Visible) goto Emit;   // hidden controls are intentional, not defects
+                var hiddenMark = c.Visible ? "" : " [hidden]";
                 if (c is ScrollBar) goto Emit;
                 if (c is FlowLayoutPanel { Controls.Count: 0 }) goto Emit;
                 if (!c.Visible) flags.Add("hidden");
@@ -58,7 +58,7 @@ internal static class LayoutReport
             Emit:
                 var extra = c is SplitContainer sp ? $" split={sp.SplitterDistance} of {(sp.Orientation == Orientation.Vertical ? sp.Width : sp.Height)}" : "";
                 if (flags.Count > 0) problems++;
-                sb.AppendLine($"{pad}{kind} {label} bounds={c.Left},{c.Top} {c.Width}x{c.Height}{extra}" +
+                sb.AppendLine($"{pad}{kind} {label} bounds={c.Left},{c.Top} {c.Width}x{c.Height}{extra}{hiddenMark}" +
                               (flags.Count > 0 ? "  << " + string.Join("; ", flags) : ""));
                 Walk(c, depth + 1, childTop);
             }
