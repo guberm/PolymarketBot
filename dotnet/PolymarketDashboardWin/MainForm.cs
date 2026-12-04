@@ -398,8 +398,7 @@ public sealed class MainForm : Form
         {
             void Apply(string key, SplitContainer split, double def, int min, int tail)
             {
-                var frac = _settings.GetStr(key) is { } raw && double.TryParse(raw, System.Globalization.NumberStyles.Float,
-                    System.Globalization.CultureInfo.InvariantCulture, out var parsed) ? parsed : def;
+                var frac = _settings.GetDouble(key, def);
                 var span = split.Height;
                 if (span < min + tail) return;
                 var target = (int)Math.Round(span * frac);
@@ -409,8 +408,7 @@ public sealed class MainForm : Form
             Apply("panel-positions-frac", left, 0.34, 140, 200);
             Apply("panel-charts-frac", bottom, 0.55, 140, 140);
             Apply("panel-history-frac", histTrades, 0.55, 90, 90);
-            var chartFrac = _settings.GetStr("panel-chart-left-frac") is { } cw && double.TryParse(cw,
-                System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var cf) ? cf : 0.55;
+            var chartFrac = _settings.GetDouble("panel-chart-left-frac", 0.55);
             if (chartsRow.Width > 460)
                 chartsRow.SplitterDistance = Math.Clamp((int)Math.Round(chartsRow.Width * chartFrac), 220, chartsRow.Width - 226);
         }

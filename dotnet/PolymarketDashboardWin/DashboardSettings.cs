@@ -42,6 +42,18 @@ public sealed class DashboardSettings
         catch { return def; }
     }
 
+    /// <summary>Numeric read for values stored as JSON numbers (fractions, sizes).</summary>
+    public double GetDouble(string key, double def)
+    {
+        if (_data[key] is JsonValue v)
+        {
+            if (v.TryGetValue<double>(out var d)) return d;
+            if (v.TryGetValue<string>(out var s) && double.TryParse(s, System.Globalization.NumberStyles.Float,
+                    System.Globalization.CultureInfo.InvariantCulture, out var parsed)) return parsed;
+        }
+        return def;
+    }
+
     public int GetInt(string key, int def)
     {
         if (_data[key] is not JsonValue v) return def;
