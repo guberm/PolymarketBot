@@ -430,9 +430,20 @@ public sealed class MainForm : Form
         var available = grid.ClientSize.Width - SystemInformation.VerticalScrollBarWidth;
         if (available < 120) return;
         var font = grid.ColumnHeadersDefaultCellStyle.Font ?? grid.Font;
-        int Need(DataGridViewColumn col) =>
-            Math.Max(col.HeaderText.Contains('$') ? 58 : 40,
-                     TextRenderer.MeasureText(col.HeaderText, font).Width + 8);
+        // header width is not enough: "+$0.01" and "-11.7%" are wider than "P&L $" / "P&L %",
+        // which is how cells ended up drawn as "-$…"
+        int Need(DataGridViewColumn col)
+        {
+            var need = Math.Max(col.HeaderText.Contains('$') ? 58 : 40,
+                TextRenderer.MeasureText(col.HeaderText, font).Width + 8);
+            foreach (DataGridViewRow row in grid.Rows)
+            {
+                var text = row.Cells[col.Index].FormattedValue?.ToString();
+                if (string.IsNullOrEmpty(text)) continue;
+                need = Math.Max(need, TextRenderer.MeasureText(text, grid.Font).Width + 14);
+            }
+            return need;
+        }
 
         var others = visible.Skip(1).ToList();
         var needOthers = others.Sum(Need);
