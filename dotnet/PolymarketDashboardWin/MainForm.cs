@@ -1132,10 +1132,14 @@ public sealed class MainForm : Form
 
         // 8 rows at a fixed 34px needed 304px inside a ~265px card, which produced a scrollbar
         // and pushed the last row out of the card — share the height that actually exists
-        var riskBody = _riskMeters.Count > 0 ? _riskMeters[0].Parent?.ClientSize.Height ?? 0 : 0;
-        if (riskBody > 0 && _riskMeters.Count > 0)
+        // six rows is what a ~150px card can show; free cash and open positions already live in the
+        // KPI strip, so the last two meters are hidden instead of overflowing the card
+        for (var i = 0; i < _riskMeters.Count; i++) _riskMeters[i].Visible = i < Math.Min(6, meters.Length);
+        var shown = Math.Min(6, _riskMeters.Count);
+        var riskBody = shown > 0 ? _riskMeters[0].Parent?.ClientSize.Height ?? 0 : 0;
+        if (riskBody > 0 && shown > 0)
         {
-            var rowHeight = Math.Clamp(riskBody / _riskMeters.Count - 4, 20, 34);
+            var rowHeight = Math.Clamp(riskBody / shown - 4, 20, 34);
             foreach (var meter in _riskMeters) meter.Height = rowHeight;
         }
 

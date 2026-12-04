@@ -30,6 +30,9 @@ internal static class LayoutReport
                 var kind = c.GetType().Name;
                 var label = c is Widgets.Card card ? $"\"{card.Title}\"" : c.Text is { Length: > 0 } t ? $"\"{t}\"" : "";
                 var flags = new List<string>();
+                // framework scrollbars of a grid and empty flow panels are not defects
+                if (c is ScrollBar && !c.Visible) goto Emit;
+                if (c is FlowLayoutPanel { Controls.Count: 0 }) goto Emit;
                 if (!c.Visible) flags.Add("hidden");
                 // an empty label legitimately measures 0 until it has text — not a defect
                 var emptyLabel = c is Label { Text.Length: 0 };
@@ -44,6 +47,7 @@ internal static class LayoutReport
                     var total = g.Columns.Cast<DataGridViewColumn>().Sum(col => col.Width);
                     if (total > g.ClientSize.Width) flags.Add($"columns {total} > client {g.ClientSize.Width}");
                 }
+            Emit:
                 if (flags.Count > 0) problems++;
                 sb.AppendLine($"{pad}{kind} {label} bounds={c.Left},{c.Top} {c.Width}x{c.Height}" +
                               (flags.Count > 0 ? "  << " + string.Join("; ", flags) : ""));

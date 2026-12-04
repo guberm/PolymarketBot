@@ -236,11 +236,12 @@ public static class Widgets
         {
             // the value needs whatever its own text measures; the label gets the rest,
             // otherwise "68.1% / 100%" is elided to "68.1% /" at narrow widths
-            var valueWidth = Math.Min(Width, Math.Max(56,
-                TextRenderer.MeasureText(_val.Text, _val.Font).Width + 6));
-            _label.SetBounds(0, 0, Math.Max(40, Width - valueWidth), 16);
-            _val.SetBounds(Math.Max(40, Width - valueWidth), 0, valueWidth, 16);
-            _track.SetBounds(0, 20, Width, 6);
+            var textHeight = Math.Min(16, Math.Max(12, Height - 6));
+            var valueWidth = Math.Min(Width, Math.Max(56, TextRenderer.MeasureText(_val.Text, _val.Font).Width + 6));
+            _label.SetBounds(0, 0, Math.Max(40, Width - valueWidth), textHeight);
+            _val.SetBounds(Math.Max(40, Width - valueWidth), 0, valueWidth, textHeight);
+            // the bar hugs the bottom so the meter still fits when the card gives it 20px
+            _track.SetBounds(0, Math.Max(textHeight, Height - 8), Width, 6);
         }
 
         public void Set(string label, string val, Color valColor, double frac, bool hasLimit)
