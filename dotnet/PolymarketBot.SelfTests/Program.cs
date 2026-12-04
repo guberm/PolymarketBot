@@ -222,6 +222,30 @@ using (var failingWalletHttp = new HttpClient(new ThrowingResponseHandler()))
         throw new Exception("Wallet flow network failures must fail open");
 }
 
+// Websocket book store: a fresh snapshot is used, a stale one is refused, and price_change
+// deltas add, replace and remove levels.
+{
+    var bookClock = 1_000_000L;
+    var bookStream = new BookStream(loggerFactory.CreateLogger<BookStream>(), () => bookClock);
+    bookStream.ApplyBook("token-1", [new BookLevel(0.40, 10)], [new BookLevel(0.60, 5)], bookClock);
+    if (!bookStream.TryGetFresh("token-1", 5, out var liveBids, out var liveAsks, out var liveAge))
+        throw new Exception("A just-applied book must be fresh");
+    if (liveBids.Count != 1 || liveAsks.Count != 1 || liveAge > 1e-9)
+        throw new Exception("Book snapshot was not stored as sent");
+
+    bookClock += 6_000;
+    if (bookStream.TryGetFresh("token-1", 5, out _, out _, out var staleAge) || Math.Abs(staleAge - 6) > 1e-9)
+        throw new Exception("A 6 second old book must be refused by a 5 second limit");
+
+    bookStream.ApplyChange("token-1", isBid: true, price: 0.42, size: 7);
+    bookStream.ApplyChange("token-1", isBid: true, price: 0.40, size: 0);
+    if (!bookStream.TryGetFresh("token-1", 5, out var changedBids, out _, out _))
+        throw new Exception("A price_change delta must refresh the book");
+    if (changedBids.Count != 1 || Math.Abs(changedBids[0].Price - 0.42) > 1e-9)
+        throw new Exception("Price change delta must add the new level and drop the zeroed one");
+    await bookStream.DisposeAsync();
+}
+
 using (var golden = JsonDocument.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "golden_execution.json"))))
 foreach (var vector in golden.RootElement.EnumerateArray())
 {

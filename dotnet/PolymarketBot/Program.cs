@@ -346,7 +346,8 @@ if (config.LiveTrading)
         geoblock.Country, geoblock.Region);
 }
 
-var scanner = new MarketScanner(config, httpClient, loggerFactory.CreateLogger<MarketScanner>());
+var scanner = new MarketScanner(config, httpClient, loggerFactory.CreateLogger<MarketScanner>(),
+    config.BookStreamEnabled ? new BookStream(loggerFactory.CreateLogger<BookStream>()) : null);
 var estimator = new Estimator(config, httpClient, loggerFactory.CreateLogger<Estimator>());
 var researchJudge = new ResearchJudge(config, httpClient, estimator, loggerFactory.CreateLogger<ResearchJudge>());
 var kalshiShadow = config.KalshiShadowEnabled

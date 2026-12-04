@@ -38,14 +38,16 @@ public sealed class MarketScanner
     private readonly ILogger<MarketScanner> _log;
     private readonly string _baseUrl;
     private readonly string _clobHost;
+    private readonly BookStream? _bookStream;
 
-    public MarketScanner(BotConfig config, HttpClient http, ILogger<MarketScanner> log)
+    public MarketScanner(BotConfig config, HttpClient http, ILogger<MarketScanner> log, BookStream? bookStream = null)
     {
         _config = config;
         _http = http;
         _log = log;
         _baseUrl = config.GammaApiHost;
         _clobHost = config.ClobHost;
+        _bookStream = bookStream;
     }
 
     public async Task<List<MarketInfo>> ScanAsync(CancellationToken ct = default)
@@ -434,6 +436,15 @@ public sealed class MarketScanner
     {
         try
         {
+            var maxAge = maxAgeSeconds ?? _config.MaxQuoteAgeSeconds;
+            if (_bookStream is not null)
+            {
+                if (_bookStream.TryGetFresh(tokenId, maxAge, out var streamBids, out var streamAsks, out var streamAge))
+                    return (streamBids, streamAsks, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), streamAge);
+                // Warm the stream so the next scan has a live book; this call still reads REST.
+                await _bookStream.EnsureSubscribedAsync([tokenId], ct);
+            }
+
             var url = $"{_clobHost}/book?token_id={Uri.EscapeDataString(tokenId)}";
             var resp = await _http.GetAsync(url, ct);
             resp.EnsureSuccessStatusCode();
@@ -445,7 +456,6 @@ public sealed class MarketScanner
             var ageSeconds = timestampMs > 0
                 ? Math.Max(0, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() - timestampMs) / 1000.0
                 : 0;
-            var maxAge = maxAgeSeconds ?? _config.MaxQuoteAgeSeconds;
             if (timestampMs > 0 && ageSeconds > maxAge)
             {
                 _log.LogWarning("Stale CLOB book for {Token} age={Age:F1}s > {Max:F1}s",

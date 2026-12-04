@@ -39,6 +39,9 @@ public sealed class BotConfig
     public int WalletFlowTradesLimit { get; init; } = 500;
     public double WalletFlowLargeTradeUsd { get; init; } = 1000.0;
 
+    // Optional websocket order book (falls back to the REST snapshot when the stream is cold)
+    public bool BookStreamEnabled { get; init; } = false;
+
     // AI provider
     public string AiProvider { get; init; } = "anthropic";   // selected provider for single-provider mode
     public bool MultiProvider { get; init; } = false;        // True = query ALL configured providers and aggregate
@@ -219,6 +222,7 @@ public sealed class BotConfig
             KalshiMinMatchScore = double.Parse(Cfg("kalshi_min_match_score", "KALSHI_MIN_MATCH_SCORE", "0.55")),
             KalshiLlmSameThreshold = double.Parse(Cfg("kalshi_llm_same_threshold", "KALSHI_LLM_SAME_THRESHOLD", "0.90")),
             WalletFlowShadowEnabled = Cfg("wallet_flow_shadow_enabled", "WALLET_FLOW_SHADOW_ENABLED", "false").Equals("true", StringComparison.OrdinalIgnoreCase),
+            BookStreamEnabled = Cfg("book_stream_enabled", "BOOK_STREAM_ENABLED", "false").Equals("true", StringComparison.OrdinalIgnoreCase),
             WalletFlowApiHost = Cfg("wallet_flow_api_host", "WALLET_FLOW_API_HOST", "https://data-api.polymarket.com"),
             WalletFlowWindowMinutes = int.Parse(Cfg("wallet_flow_window_minutes", "WALLET_FLOW_WINDOW_MINUTES", "60")),
             WalletFlowTradesLimit = int.Parse(Cfg("wallet_flow_trades_limit", "WALLET_FLOW_TRADES_LIMIT", "500")),
