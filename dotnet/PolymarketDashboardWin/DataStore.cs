@@ -79,6 +79,24 @@ public sealed class DataStore : IDisposable
     }
 
     // ── readers ────────────────────────────────────────────────────────
+    /// <summary>Cheap change stamp: file times and sizes instead of serialising every record.
+    /// The old JSON signature walked 2000 trades and 2000 estimates on every watcher event.</summary>
+    public string DataStamp()
+    {
+        static string One(string path)
+        {
+            try
+            {
+                var info = new FileInfo(path);
+                return info.Exists ? $"{info.LastWriteTimeUtc.Ticks}:{info.Length}" : "-";
+            }
+            catch { return "?"; }
+        }
+
+        return string.Join('|', One(PortfolioFile), One(TradesFile), One(EstimatesFile),
+            One(PendingOrdersFile), One(HistoryFile));
+    }
+
     public JsonElement? ReadPortfolio() => Json.ReadFile(PortfolioFile);
     public List<JsonElement> ReadTrades() => Json.ReadLines(TradesFile, 2000);
     public List<JsonElement> ReadEstimates() => Json.ReadLines(EstimatesFile, 2000);

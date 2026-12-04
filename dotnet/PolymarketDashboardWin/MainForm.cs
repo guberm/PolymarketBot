@@ -835,6 +835,11 @@ public sealed class MainForm : Form
     private void WireEvents()
     {
         _refreshTimer.Tick += async (_, _) => await RefreshAll();
+        _refreshDebounce.Tick += async (_, _) =>
+        {
+            _refreshDebounce.Stop();
+            await RefreshAll();
+        };
         _store.FileChanged += _ => SafeRefresh();
         _store.BotOutput += entry => BeginInvoke(() => AppendLogEntry(entry));
         _bot.BotOutput += entry => BeginInvoke(() => AppendLogEntry(entry));
@@ -850,7 +855,17 @@ public sealed class MainForm : Form
         });
     }
 
-    private void SafeRefresh() => BeginInvoke(async () => await RefreshAll());
+    // The bot writes portfolio/trades/logs continuously, so FileChanged fires many times a
+    // second; each refresh re-reads and repaints everything. Coalesce bursts into one render.
+    private readonly System.Windows.Forms.Timer _refreshDebounce = new() { Interval = 400 };
+    private bool _refreshRunning;
+
+    private void SafeRefresh()
+    {
+        if (_refreshRunning) return;
+        _refreshDebounce.Stop();
+        _refreshDebounce.Start();
+    }
 
     private string? _lastRenderSig;
     private string? _providerSig, _exitSig, _attentionSig;
@@ -935,11 +950,8 @@ public sealed class MainForm : Form
             _pendingOrders = _store.ReadPendingOrders();
             _equityHistory = _store.ReadEquityHistory();
 
-            // перерисовка только когда данные реально изменились — file watcher
-            // и таймер дёргают RefreshAll много чаще, чем меняются данные
-            string? sig = null;
-            try { sig = JsonSerializer.Serialize(new object?[] { _config, _portfolio, _trades, _estimates, _pendingOrders, _equityHistory, I18n.Lang }); }
-            catch { /* serialization hiccup — just render */ }
+            // перерисовка только когда данные реально изменились
+            var sig = _store.DataStamp() + "|" + I18n.Lang;
             if (sig != null && sig == _lastRenderSig)
             {
                 _lastUpdated.Text = I18n.Tf("updatedAt", DateTime.Now.ToLongTimeString());
