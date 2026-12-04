@@ -18,7 +18,7 @@ public static class Theme
     public const int InputH = 26;       // standard input height
     public const int CardPad = 10;      // padding inside a card
     public const int HeaderH = 46;
-    public const int StatsH = 92;
+    public const int StatsH = 106;
     public const int Splitter = 6;      // splitter width, same as .rh
 
     public static Font Ui = new("Segoe UI", 9F);
