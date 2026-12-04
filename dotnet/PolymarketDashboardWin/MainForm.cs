@@ -510,6 +510,25 @@ public sealed class MainForm : Form
     {
         var hidden = new HashSet<string>(_settings.GetStringList("tiles-hidden"), StringComparer.Ordinal);
         foreach (var (key, card) in _tiles) card.Visible = !hidden.Contains(key);
+        // hiding a card must free its space, otherwise the pane keeps a hole
+        foreach (var (key, card) in _tiles)
+        {
+            var hiddenNow = hidden.Contains(key);
+            Control? parent = card.Parent;
+            if (parent is SplitterPanel panel && panel.Parent is SplitContainer split)
+            {
+                if (ReferenceEquals(split.Panel1, panel)) split.Panel1Collapsed = hiddenNow;
+                else split.Panel2Collapsed = hiddenNow;
+            }
+            else if (parent is TableLayoutPanel table)
+            {
+                var position = table.GetPositionFromControl(card);
+                if (position.Row >= 0 && position.Row < table.RowStyles.Count)
+                    table.RowStyles[position.Row] = hiddenNow
+                        ? new RowStyle(SizeType.Absolute, 0)
+                        : new RowStyle(SizeType.Percent, 100f / Math.Max(1, table.RowCount));
+            }
+        }
     }
 
     private void OpenTileLayout()
