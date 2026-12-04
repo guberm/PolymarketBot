@@ -346,6 +346,9 @@ public sealed class MainForm : Form
             BackColor = Theme.Bg,
         };
         var historyCard = new Widgets.Card(I18n.T("portfolioHistory")) { Dock = DockStyle.Fill };
+        // the three tabs need the header row for themselves: with the title alongside them the
+        // header wrapped to 56px and left the chart a 17px body
+        historyCard._titleLabel.Visible = false;
         BuildHistoryTabs(historyCard);
         _historyChart.Dock = DockStyle.Fill;
         _historySummary.Dock = DockStyle.Bottom;
@@ -664,6 +667,16 @@ public sealed class MainForm : Form
                 ? DataGridViewContentAlignment.MiddleLeft
                 : DataGridViewContentAlignment.MiddleRight;
         }
+        void FitPositionColumns()
+        {
+            var narrow = _positionsGrid.ClientSize.Width < 460;
+            // Entry/Current/Shares/Edge collapse into "…" below 460px; the details dialog has them
+            foreach (var index in new[] { 2, 3, 4, 8 })
+                if (index < _positionsGrid.Columns.Count) _positionsGrid.Columns[index].Visible = !narrow;
+        }
+        _positionsGrid.SizeChanged += (_, _) => FitPositionColumns();
+        FitPositionColumns();
+
         _positionsGrid.CellClick += PositionsGrid_CellClick;
         _positionsGrid.AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill;
         _positionsGrid.ScrollBars = ScrollBars.None;
