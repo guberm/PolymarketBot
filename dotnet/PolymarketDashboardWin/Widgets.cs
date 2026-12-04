@@ -110,8 +110,12 @@ public static class Widgets
         protected override void OnResize(EventArgs eventargs)
         {
             base.OnResize(eventargs);
-            // cap the title only when header widgets need the room; restore otherwise
-            var maxTitle = Width - Theme.PadM - 56;
+            // reserve only what the header's own widgets occupy; a fixed 56px reservation
+            // elided titles like "ПОЗИЦИИ ПО КАТЕГОРИЯМ" on cards that have no widgets at all
+            var reserved = _header.Controls.Cast<Control>()
+                .Where(control => !ReferenceEquals(control, _titleLabel) && control.Visible)
+                .Sum(control => control.Width + control.Margin.Horizontal);
+            var maxTitle = Width - Theme.PadM * 2 - Math.Max(0, reserved);
             var preferred = TextRenderer.MeasureText(_titleLabel.Text, _titleLabel.Font).Width + 4;
             if (maxTitle >= preferred)
             {
