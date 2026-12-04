@@ -150,12 +150,6 @@ public sealed class PositionDialog : Form
         KeyPreview = true;
         KeyDown += (_, e) => { if (e.KeyCode == Keys.Escape) Close(); };
 
-        var close = Widgets.MakeButton("✕", () => Close(), "ghost");
-        close.AutoSize = false;
-        close.Size = new Size(34, 26);
-        close.Location = new Point(ClientSize.Width - close.Width - Theme.PadS, Theme.PadS);
-        Controls.Add(close);
-
         double shares = DashboardModel.Num(position, "shares");
         double current = DashboardModel.Num(position, "current_price");
         double liquidation = shares * (DashboardModel.TryGet(position, "liquidation_limit_price", out var lp) && lp.ValueKind == JsonValueKind.Number ? lp.GetDouble() : 0);
@@ -184,18 +178,31 @@ public sealed class PositionDialog : Form
 
         var grid = new TableLayoutPanel
         {
-            Location = new Point(Theme.PadM, 40),
-            Size = new Size(ClientSize.Width - Theme.PadM * 2, ClientSize.Height - 52),
+            Location = new Point(Theme.PadM, Theme.PadM),
+            Size = new Size(ClientSize.Width - Theme.PadM * 2, ClientSize.Height - Theme.PadM * 2),
             ColumnCount = 2,
-            AutoSize = true,
+            AutoSize = false,
             BackColor = Theme.Bg1,
         };
-        grid.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 190));
+        grid.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 170));
         grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         foreach (var (label, value) in rows)
         {
             var l = new Label { Text = label, Font = Theme.UiSmall, ForeColor = Theme.Text2, AutoSize = true, Margin = new Padding(0, 4, Theme.PadS, 4) };
-            var v = new Label { Text = value, Font = Theme.MonoSmall, ForeColor = Theme.Text, AutoSize = true, Margin = new Padding(0, 4, 0, 4) };
+            // long values (market question, order id) used to run past the window edge
+            var v = new Label
+            {
+                Text = value,
+                Font = Theme.MonoSmall,
+                ForeColor = Theme.Text,
+                AutoSize = false,
+                AutoEllipsis = true,
+                Height = Theme.MonoSmall.Height + 4,
+                Dock = DockStyle.Fill,
+                Margin = new Padding(0, 4, 0, 4),
+            };
+            var tip = new ToolTip();
+            tip.SetToolTip(v, value);
             grid.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             grid.Controls.Add(l, 0, grid.RowCount);
             grid.Controls.Add(v, 1, grid.RowCount);

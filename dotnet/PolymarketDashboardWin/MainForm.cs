@@ -142,7 +142,7 @@ public sealed class MainForm : Form
 
         _langBtn = Widgets.MakeButton(I18n.Lang == "ru" ? "EN" : "RU", ToggleLanguage, "ghost");
         _themeBtn = Widgets.MakeButton(Theme.IsLight ? "🌙" : "☀", ToggleTheme, "ghost");
-        _tilesBtn = Widgets.MakeButton("▦", OpenTileLayout, "ghost");
+        _tilesBtn = Widgets.MakeButton("▦ " + I18n.T("tilesBtn"), OpenTileLayout, "ghost");
         _configBtn = Widgets.MakeButton(I18n.T("configBtn"), OpenConfig, "secondary");
         _startStopBtn = Widgets.MakeButton(_botRunning ? I18n.T("stopBtn") : I18n.T("startBtn"), StartStopClicked,
             _botRunning ? "danger" : "success");
@@ -245,9 +245,10 @@ public sealed class MainForm : Form
         var stats = new TableLayoutPanel
         {
             Dock = DockStyle.Top,
-            Height = Math.Max(Theme.StatsH,
-                Theme.PadXs + Theme.UiSmall.Height + 6 + Theme.UiBig.Height + 6 +
-                Theme.MonoTiny.Height + 10 + Theme.PadM),
+            // strip height follows the real fonts (title + big value + sub + bar + padding);
+            // fixed numbers left the big value box shorter than its own line height at 125%
+            Height = Theme.PadXs + Theme.UiSmall.Height + 6 + Theme.UiBig.Height + 10 +
+                     Theme.MonoTiny.Height + 10 + 6 + Theme.PadM,
             ColumnCount = 6,
             RowCount = 1,
             BackColor = Theme.Bg,
@@ -406,6 +407,7 @@ public sealed class MainForm : Form
         {
             if (total <= 0) return;
             _settings.Set(key, JsonSerializer.SerializeToNode(Math.Round(distance / (double)total, 4)));
+            _settings.Save();   // without this the drag was lost on restart
         }
 
         void ApplyPanelFractions()
@@ -629,7 +631,7 @@ public sealed class MainForm : Form
             _tradesGrid.Columns[col].MinimumWidth = 30;
         }
         _tradesGrid.AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.None;
-        _tradesGrid.ScrollBars = ScrollBars.None;
+        _tradesGrid.ScrollBars = ScrollBars.Vertical;
         _tradesGrid.RowTemplate.Height = 24;
         void FitTradeColumns() => FitColumns(_tradesGrid, 0.40);
         _tradesGrid.SizeChanged += (_, _) => FitTradeColumns();
@@ -842,7 +844,7 @@ public sealed class MainForm : Form
 
         _positionsGrid.CellClick += PositionsGrid_CellClick;
         _positionsGrid.AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.None;
-        _positionsGrid.ScrollBars = ScrollBars.None;
+        _positionsGrid.ScrollBars = ScrollBars.Vertical;
         _positionsGrid.RowTemplate.Height = 24;
         StyleGrid(_positionsGrid);
 
