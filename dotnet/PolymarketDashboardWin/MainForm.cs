@@ -64,6 +64,7 @@ public sealed class MainForm : Form
     private readonly FlowLayoutPanel _riskList = MakeList();
     private readonly List<Widgets.RiskMeter> _riskMeters = new();
     // true while a splitter is dragged: re-applying the stored fraction mid-drag snapped it back
+    private readonly Dictionary<SplitContainer, (int Span, int Distance)> _splitSpans = new();
     private bool _draggingSplitter;
     private Button? _tilesBtn;
     private readonly Dictionary<string, Widgets.Card> _tiles = new();
@@ -386,30 +387,14 @@ public sealed class MainForm : Form
         // persistence: fractions, not pixels — pixel distances restored into a smaller window
         // pushed the history card past the bottom edge
         left.SplitterMoving += (_, _) => _draggingSplitter = true;
-        left.SplitterMoved += (_, _) => { _draggingSplitter = false; SaveFraction("panel-positions-frac", left.SplitterDistance, left.Height); };
+        left.SplitterMoved += (_, _) => { _draggingSplitter = false; SaveFraction("panel-positions-frac", left.SplitterDistance, left.Height); Remember(left); };
         bottom.SplitterMoving += (_, _) => _draggingSplitter = true;
-        bottom.SplitterMoved += (_, _) => { _draggingSplitter = false; SaveFraction("panel-charts-frac", bottom.SplitterDistance, bottom.Height); };
+        bottom.SplitterMoved += (_, _) => { _draggingSplitter = false; SaveFraction("panel-charts-frac", bottom.SplitterDistance, bottom.Height); Remember(bottom); };
         histTrades.SplitterMoving += (_, _) => _draggingSplitter = true;
-        histTrades.SplitterMoved += (_, _) => { _draggingSplitter = false; SaveFraction("panel-history-frac", histTrades.SplitterDistance, histTrades.Height); };
+        histTrades.SplitterMoved += (_, _) => { _draggingSplitter = false; SaveFraction("panel-history-frac", histTrades.SplitterDistance, histTrades.Height); Remember(histTrades); };
         chartsRow.SplitterMoving += (_, _) => _draggingSplitter = true;
-        chartsRow.SplitterMoved += (_, _) => { _draggingSplitter = false; SaveFraction("panel-chart-left-frac", chartsRow.SplitterDistance, chartsRow.Width); };
-        Load += (_, _) => ApplyPanelFractions();
-        Load += (_, _) => ApplyTileVisibility();
-        Shown += (_, _) => BeginInvoke(ApplyTileVisibility);
-        Resize += (_, _) => ApplyPanelFractions();
-        // a splitter keeps its default 50px until its own size settles, which is after the form's
-        // Load/Resize — without this the cards stay 50px tall
-        var applying = false;
-        void OnSplitSized(object? _, EventArgs __)
-        {
-            if (applying) return;
-            applying = true;
-            try { ApplyPanelFractions(); } finally { applying = false; }
-        }
-        left.SizeChanged += OnSplitSized;
-        bottom.SizeChanged += OnSplitSized;
-        histTrades.SizeChanged += OnSplitSized;
-        chartsRow.SizeChanged += OnSplitSized;
+        chartsRow.SplitterMoved += (_, _) => { _draggingSplitter = false; SaveFraction("panel-chart-left-frac", chartsRow.SplitterDistance, chartsRow.Width); Remember(chartsRow); };
+        // sizes are restored once (Load/Shown) and only scaled on window resize — see below
 
         void SaveFraction(string key, int distance, int total)
         {
@@ -418,70 +403,50 @@ public sealed class MainForm : Form
             _settings.Save();   // without this the drag was lost on restart
         }
 
+        // The splitter is the user's control: sizes are restored once at startup, then only
+        // scaled proportionally when the window resizes. Re-deriving them from a stored fraction
+        // on every SizeChanged is what made a drag snap back (and the chart appear to move the
+        // opposite way).
+        static int Span(SplitContainer split) =>
+            split.Orientation == Orientation.Vertical ? split.Width : split.Height;
+
+        void Remember(SplitContainer split) =>
+            _splitSpans[split] = (Span(split), split.SplitterDistance);
+
         void ApplyPanelFractions()
         {
-            if (_draggingSplitter) return;
-            void Apply(string key, SplitContainer split, double def, int min, int tail)
+            void Place(string key, SplitContainer split, double def, int min, int tail)
             {
-                var frac = _settings.GetDouble(key, def);
-                var span = split.Height;
+                var span = Span(split);
                 if (span < min + tail) return;
-                var target = (int)Math.Round(span * frac);
-                split.SplitterDistance = Math.Clamp(target, min, span - tail);
+                var frac = _settings.GetDouble(key, def);
+                split.SplitterDistance = Math.Clamp((int)Math.Round(span * frac), min, span - tail);
+                Remember(split);
             }
 
-            Apply("panel-positions-frac", left, 0.30, 140, 300);
-            Apply("panel-charts-frac", bottom, 0.55, 140, 140);
-            Apply("panel-history-frac", histTrades, 0.50, 150, 96);
-            // a stored fraction saved in a wider window left the cumulative chart at 140 of 342px
-            var chartFrac = Math.Clamp(_settings.GetDouble("panel-chart-left-frac", 0.55), 0.45, 0.6);
-            if (chartsRow.Width > 320)
-                chartsRow.SplitterDistance = Math.Clamp((int)Math.Round(chartsRow.Width * chartFrac),
-                    140, Math.Max(160, chartsRow.Width - 150));
+            Place("panel-positions-frac", left, 0.30, 140, 300);
+            Place("panel-charts-frac", bottom, 0.55, 140, 140);
+            Place("panel-history-frac", histTrades, 0.50, 150, 96);
+            Place("panel-chart-left-frac", chartsRow, 0.55, 140, 150);
         }
-    }
 
-    /// <summary>Distributes width across the visible columns so the sum always fits the grid:
-    /// the first column keeps a share, the rest get their header width, then everything is scaled
-    /// down if the total still exceeds the client area.</summary>
-    private static void FitColumns(DataGridView grid, double firstShare)
-    {
-        if (grid.Columns.Count == 0) return;
-        var visible = grid.Columns.Cast<DataGridViewColumn>().Where(col => col.Visible).ToList();
-        if (visible.Count == 0) return;
-        var available = grid.ClientSize.Width - SystemInformation.VerticalScrollBarWidth;
-        if (available < 120) return;
-        var font = grid.ColumnHeadersDefaultCellStyle.Font ?? grid.Font;
-        // header width is not enough: "+$0.01" and "-11.7%" are wider than "P&L $" / "P&L %",
-        // which is how cells ended up drawn as "-$…"
-        int Need(DataGridViewColumn col)
+        void ScalePanelFractions()
         {
-            var need = Math.Max(col.HeaderText.Contains('$') ? 58 : 40,
-                TextRenderer.MeasureText(col.HeaderText, font).Width + 8);
-            foreach (DataGridViewRow row in grid.Rows.Cast<DataGridViewRow>().Take(20))
+            if (_draggingSplitter) return;
+            foreach (var (split, state) in _splitSpans.ToList())
             {
-                var text = row.Cells[col.Index].FormattedValue?.ToString();
-                if (string.IsNullOrEmpty(text)) continue;
-                need = Math.Max(need, TextRenderer.MeasureText(text, grid.Font).Width + 14);
+                var span = Span(split);
+                if (span < 80 || state.Span <= 0) continue;
+                if (Math.Abs(span - state.Span) < 4) continue;
+                var ratio = span / (double)state.Span;
+                split.SplitterDistance = Math.Clamp((int)Math.Round(state.Distance * ratio), 40, Math.Max(40, span - 40));
+                Remember(split);
             }
-            return need;
         }
 
-        var others = visible.Skip(1).ToList();
-        var needOthers = others.Sum(Need);
-        var first = Math.Max(110, (int)(available * firstShare));
-        if (first + needOthers > available) first = Math.Max(90, available - needOthers);
-        visible[0].Width = first;
-
-        var spare = Math.Max(0, available - first - needOthers);
-        foreach (var col in others) col.Width = Need(col) + spare / others.Count;
-
-        var total = visible.Sum(col => col.Width);
-        if (total > available)
-        {
-            var scale = available / (double)total;
-            foreach (var col in visible) col.Width = Math.Max(28, (int)(col.Width * scale));
-        }
+        Resize += (_, _) => ScalePanelFractions();
+        Load += (_, _) => ApplyPanelFractions();
+        Shown += (_, _) => ApplyPanelFractions();
     }
 
     /// <summary>Registers a card as a movable/visible tile and wires its expand toggle.</summary>
