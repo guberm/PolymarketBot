@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.Text.Json;
 
 using System.Drawing.Drawing2D;
@@ -388,6 +389,7 @@ public sealed class MainForm : Form
         chartsRow.SplitterMoved += (_, _) => SaveFraction("panel-chart-left-frac", chartsRow.SplitterDistance, chartsRow.Width);
         Load += (_, _) => ApplyPanelFractions();
         Load += (_, _) => ApplyTileVisibility();
+        Shown += (_, _) => BeginInvoke(ApplyTileVisibility);
         Resize += (_, _) => ApplyPanelFractions();
         // a splitter keeps its default 50px until its own size settles, which is after the form's
         // Load/Resize — without this the cards stay 50px tall
@@ -665,6 +667,17 @@ public sealed class MainForm : Form
             _tradesGrid.Columns[col].FillWeight = weight;
             _tradesGrid.Columns[col].MinimumWidth = 30;
         }
+        _tradesGrid.ColumnHeaderMouseClick += (_, e) =>
+        {
+            if (e.ColumnIndex < 0 || e.ColumnIndex >= _tradesGrid.Columns.Count) return;
+            var columnName = _tradesGrid.Columns[e.ColumnIndex].Name;
+            _settings.Set("trades-sort-col", JsonSerializer.SerializeToNode(columnName));
+            BeginInvoke(() =>
+            {
+                _settings.Set("trades-sort-dir", JsonSerializer.SerializeToNode(_tradesGrid.SortOrder.ToString()));
+                _settings.Save();
+            });
+        };
         _tradesGrid.AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.None;
         _tradesGrid.ScrollBars = ScrollBars.Vertical;
         _tradesGrid.RowTemplate.Height = 24;
@@ -762,6 +775,7 @@ public sealed class MainForm : Form
             upper.SetCellPosition(riskCard, new TableLayoutPanelCellPosition(0, single ? 2 : 1));
             upper.SetCellPosition(exitCard, new TableLayoutPanelCellPosition(single ? 0 : 1, single ? 3 : 1));
             upper.ResumeLayout(true);
+            ReflowTileHosts();   // a mode flip rewrites every row style, so re-apply hiding
         }
 
         right.Panel1.Controls.Add(upper);
@@ -1801,6 +1815,11 @@ public sealed class MainForm : Form
     {
         GridRebind(_tradesGrid, () =>
         {
+        // a refill drops the grid's sort; remember it and restore after
+        var sortColumn = _tradesGrid.SortedColumn?.Name ?? _settings.GetStr("trades-sort-col") is { Length: > 0 } saved ? saved : null;
+        var sortDir = _tradesGrid.SortOrder == SortOrder.Descending ? ListSortDirection.Descending
+            : _tradesGrid.SortOrder == SortOrder.Ascending ? ListSortDirection.Ascending
+            : _settings.GetStr("trades-sort-dir") == "Descending" ? ListSortDirection.Descending : ListSortDirection.Ascending;
         _tradesGrid.Rows.Clear();
         var countLabel = _tradesCount;
         if (_trades.Count == 0)
@@ -1835,6 +1854,8 @@ public sealed class MainForm : Form
             cells[7].Style.ForeColor = exit.Length > 0 ? Theme.FromHex(I18n.ExitColor(exit)) : Theme.Text3;
         }
         FitColumns(_tradesGrid, 0.40);
+        if (sortColumn is not null && _tradesGrid.Columns.Contains(sortColumn) && _tradesGrid.Rows.Count > 0)
+            _tradesGrid.Sort(_tradesGrid.Columns[sortColumn], sortDir);
         });
     }
 
