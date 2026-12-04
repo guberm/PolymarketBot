@@ -412,8 +412,9 @@ public sealed class MainForm : Form
             Apply("panel-charts-frac", bottom, 0.55, 140, 140);
             Apply("panel-history-frac", histTrades, 0.50, 150, 96);
             var chartFrac = _settings.GetDouble("panel-chart-left-frac", 0.55);
-            if (chartsRow.Width > 460)
-                chartsRow.SplitterDistance = Math.Clamp((int)Math.Round(chartsRow.Width * chartFrac), 220, chartsRow.Width - 226);
+            if (chartsRow.Width > 320)
+                chartsRow.SplitterDistance = Math.Clamp((int)Math.Round(chartsRow.Width * chartFrac),
+                    140, Math.Max(160, chartsRow.Width - 150));
         }
     }
 
@@ -1470,7 +1471,7 @@ public sealed class MainForm : Form
         _providerSig = provSig;
         _providerList.SuspendLayout();
         _providerList.Controls.Clear();
-        foreach (var row in visible)
+        foreach (var row in rows)
         {
             var state = row.Degraded ? I18n.T("degraded")
                 : row.Configured ? I18n.T("configured")
@@ -1482,11 +1483,13 @@ public sealed class MainForm : Form
             var calibration = row.Brier == null ? samples : $"{samples} · Brier {row.Brier:0.000}";
             var weight = row.Weight == null ? "" : $" · w {row.Weight * 100:0}%";
 
-            var rowCount = Math.Max(1, visible.Count);
             var bodyHeight = Math.Max(0, _providerList.ClientSize.Height);
+            var maxRows = bodyHeight > 0 ? Math.Max(1, bodyHeight / 34) : visible.Count;
+            var rows = visible.Take(maxRows).ToList();
+            var rowCount = Math.Max(1, rows.Count);
             // four fixed 30px rows needed 120px inside a body that can be 149px on one layout and
             // 110px on another; share whatever height the card actually has
-            var rowHeight = bodyHeight > 0 ? Math.Clamp(bodyHeight / rowCount - 2, 22, 40) : 28;
+            var rowHeight = bodyHeight > 0 ? Math.Clamp(bodyHeight / rowCount - 2, 30, 40) : 30;
             var panel = new Panel { Height = rowHeight, Width = Math.Max(120, _providerList.ClientSize.Width - SystemInformation.VerticalScrollBarWidth), Margin = new Padding(Theme.PadS, 1, Theme.PadS, 1), BackColor = Theme.Bg2 };
             var name = new Label
             {
