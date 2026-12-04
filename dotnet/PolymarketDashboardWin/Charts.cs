@@ -49,6 +49,17 @@ public sealed class LineChart : Control
         g.SmoothingMode = SmoothingMode.AntiAlias;
         g.Clear(BackColor);
 
+        // an empty chart read as a hole in the layout: name the state instead of painting nothing
+        if (_values.Length == 0)
+        {
+            var text = I18n.T("noData");
+            var size = TextRenderer.MeasureText(text, Theme.UiSmall);
+            using var msgBrush = new SolidBrush(Theme.Text3);
+            g.DrawString(text, Theme.UiSmall, msgBrush,
+                (Width - size.Width) / 2f, (Height - size.Height) / 2f);
+            return;
+        }
+
         // chart area: leave room for y labels (left 46px) and x labels (bottom 16px)
         var padL = 46; var padB = 16; var padT = 8; var padR = 8;
         var plot = new Rectangle(padL, padT, Math.Max(1, Width - padL - padR), Math.Max(1, Height - padT - padB));
