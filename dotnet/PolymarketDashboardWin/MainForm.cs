@@ -63,6 +63,8 @@ public sealed class MainForm : Form
     private readonly FlowLayoutPanel _providerList = MakeList();
     private readonly FlowLayoutPanel _riskList = MakeList();
     private readonly List<Widgets.RiskMeter> _riskMeters = new();
+    // true while a splitter is dragged: re-applying the stored fraction mid-drag snapped it back
+    private bool _draggingSplitter;
     private Button? _tilesBtn;
     private readonly Dictionary<string, Widgets.Card> _tiles = new();
     private readonly Dictionary<Widgets.Card, int> _tileRestore = new();
