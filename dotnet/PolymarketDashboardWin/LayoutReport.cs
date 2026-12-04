@@ -101,9 +101,12 @@ internal static class LayoutReport
             Application.DoEvents();
             var after = split.SplitterDistance;
             var moved = after - before;
+            // the target is already clamped to the pane, so the only failures are "did not reach it"
+            // or "went the other way"; a small pane legitimately yields a small move
+            var missedTarget = after != target;
             sb.AppendLine($"splitter[{i}] {split.Orientation} span={span} before={before} target={target} after={after} moved={moved}" +
-                          (Math.Abs(moved) < 20 ? "  << DID NOT MOVE" : moved < 0 ? "  << MOVED BACKWARDS" : ""));
-            if (Math.Abs(moved) < 20 || moved < 0) problems++;
+                          (missedTarget ? "  << DID NOT REACH TARGET" : moved < 0 ? "  << MOVED BACKWARDS" : ""));
+            if (missedTarget || moved < 0) problems++;
         }
 
         sb.AppendLine($"refresh_ms_avg={sw.ElapsedMilliseconds / (double)runs:F1} over {runs} runs");
