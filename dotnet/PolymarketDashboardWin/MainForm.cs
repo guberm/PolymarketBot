@@ -411,7 +411,8 @@ public sealed class MainForm : Form
             Apply("panel-positions-frac", left, 0.30, 140, 300);
             Apply("panel-charts-frac", bottom, 0.55, 140, 140);
             Apply("panel-history-frac", histTrades, 0.50, 150, 96);
-            var chartFrac = _settings.GetDouble("panel-chart-left-frac", 0.55);
+            // a stored fraction saved in a wider window left the cumulative chart at 140 of 342px
+            var chartFrac = Math.Clamp(_settings.GetDouble("panel-chart-left-frac", 0.55), 0.45, 0.6);
             if (chartsRow.Width > 320)
                 chartsRow.SplitterDistance = Math.Clamp((int)Math.Round(chartsRow.Width * chartFrac),
                     140, Math.Max(160, chartsRow.Width - 150));
@@ -1476,8 +1477,9 @@ public sealed class MainForm : Form
         var bodyHeight = Math.Max(0, _providerList.ClientSize.Height);
         var maxRows = bodyHeight > 0 ? Math.Max(1, (bodyHeight - 2) / 34) : visible.Count;
         var shown = visible.Take(maxRows).ToList();
+        // -2 per row for the panel margins, otherwise the last row pokes out of the card
         var rowHeight = shown.Count > 0
-            ? Math.Clamp((bodyHeight - 2) / shown.Count, 30, 40)
+            ? Math.Clamp((bodyHeight - 2) / shown.Count - 2, 28, 40)
             : 30;
         foreach (var row in shown)
         {
