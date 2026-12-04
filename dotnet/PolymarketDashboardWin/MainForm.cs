@@ -859,6 +859,7 @@ public sealed class MainForm : Form
     private void WireEvents()
     {
         _refreshTimer.Tick += async (_, _) => await RefreshAll();
+        _logFlush.Tick += (_, _) => FlushLogQueue();
         _refreshDebounce.Tick += async (_, _) =>
         {
             _refreshDebounce.Stop();
@@ -1718,6 +1719,11 @@ public sealed class MainForm : Form
     }
 
     // ── log ────────────────────────────────────────────────────────────
+    // Log lines arrive in bursts; appending each one straight into the RichTextBox made the UI
+    // stutter whenever the bot was chatty. They are queued and flushed on a timer instead.
+    private readonly System.Windows.Forms.Timer _logFlush = new() { Interval = 250 };
+    private readonly Queue<DashboardModel.LogEntry> _pendingLog = new();
+
     private void AppendLogEntry(DashboardModel.LogEntry entry)
     {
         if (DashboardModel.AsTime(entry.Timestamp) <= _logClearedAt) return;
@@ -1725,7 +1731,15 @@ public sealed class MainForm : Form
         if (_logEntries.Count > 500) _logEntries.RemoveAt(0);
         var notification = DashboardModel.NotificationFromLog(entry);
         if (notification != null) _notifications.Add(notification);
-        AppendLogLine(entry);
+        _pendingLog.Enqueue(entry);
+        if (!_logFlush.Enabled) _logFlush.Start();
+    }
+
+    private void FlushLogQueue()
+    {
+        var budget = 40;                       // cap per tick so a huge backlog cannot freeze a frame
+        while (budget-- > 0 && _pendingLog.Count > 0) AppendLogLine(_pendingLog.Dequeue());
+        if (_pendingLog.Count == 0) _logFlush.Stop();
     }
 
     private void AppendLogLine(DashboardModel.LogEntry entry)
