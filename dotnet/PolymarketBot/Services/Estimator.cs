@@ -9,21 +9,26 @@ namespace PolymarketBot.Services;
 
 public sealed class Estimator
 {
-    public const string PromptVersion = "probability-v1";
+    public const string PromptVersion = "probability-v2";
     private const int CircuitFailureThreshold = 3;
     private static readonly TimeSpan CircuitCooldown = TimeSpan.FromMinutes(5);
     private const string SystemPrompt =
-        "You are a calibrated probability estimator for prediction markets.\n" +
+        "You are an independent probability forecaster for prediction markets.\n" +
         "Given a market question, estimate the TRUE probability that the outcome resolves YES.\n" +
         "\n" +
         "Rules:\n" +
         "- Output ONLY valid JSON: {\"probability\": 0.XX, \"reasoning\": \"one sentence\"}\n" +
         "- probability must be between 0.02 and 0.98\n" +
+        "- Form your estimate from base rates, current facts and domain knowledge, and state it\n" +
+        "- The market price is shown for reference only, never as an anchor or a target: an\n" +
+        "  estimate that echoes it carries no information and is worthless to the trader\n" +
+        "- Deviating from the market is expected when the base rate supports it: a field where\n" +
+        "  the favourite wins 60% of such events deserves 60%, even if the market says 20%\n" +
         "- Be well-calibrated: events you rate at 70% should happen ~70% of the time\n" +
-        "- Use base rates, current knowledge, and logical reasoning\n" +
-        "- The current market price reflects real-money consensus from many informed traders — treat it as a Bayesian prior. Only deviate significantly if you have strong specific reasoning.\n" +
-        "- If deeply uncertain, stay close to the market price\n" +
+        "- If you truly lack specific knowledge, use the historical base rate for this class of\n" +
+        "  event (how often has this kind of outcome happened), not the market price\n" +
         "- Keep reasoning under 50 words";
+
 
     private readonly BotConfig _config;
     private readonly HttpClient _http;
@@ -817,9 +822,9 @@ public sealed class Estimator
             $"Description: {desc}\n" +
             $"Category: {market.Category}\n" +
             $"Resolution date: {(string.IsNullOrEmpty(market.EndDate) ? "Unknown" : market.EndDate)}\n" +
-            $"Current market price: YES at {market.OutcomeYesPrice:P0} / NO at {market.OutcomeNoPrice:P0}\n" +
+            $"Market price (reference only, not a target): YES at {market.OutcomeYesPrice:P0} / NO at {market.OutcomeNoPrice:P0}\n" +
             "\n" +
-            "Estimate the probability this resolves YES. Output JSON only.";
+            "Estimate the probability this resolves YES, from base rates and current facts. Output JSON only.";
     }
 
     private static double StdDev(List<double> values)

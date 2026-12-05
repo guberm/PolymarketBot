@@ -530,7 +530,7 @@ using (var requestBody = JsonDocument.Parse(formatCapture.RequestBody
     var prompt = messages[0].GetProperty("content").GetString() + "\n\n" +
         messages[1].GetProperty("content").GetString();
     var expectedHash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(prompt))).ToLowerInvariant();
-    if (formatEstimate.PromptVersion != "probability-v1" ||
+    if (formatEstimate.PromptVersion != "probability-v2" ||
         formatEstimate.PromptSha256 != expectedHash ||
         formatEstimate.ProviderModels.GetValueOrDefault("openai") != invalidJsonConfig.OpenAiModel)
         throw new Exception("Estimator prompt/model provenance is incomplete");
