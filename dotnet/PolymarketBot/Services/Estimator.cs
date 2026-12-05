@@ -42,6 +42,13 @@ public sealed class Estimator
     /// can be measured on the wildest divergences too.</summary>
     public Estimate? LastRejectedEstimate { get; private set; }
 
+    /// <summary>Why the last estimate was rejected: "single_estimate" (an ensemble
+    /// lost providers, so there is no measurable consensus) or "no_confidence"
+    /// (providers disagree beyond max_estimate_std). Empty when nothing was rejected.
+    /// Persistence records it as the skip reason so the journal never reports a
+    /// fabricated edge for a market that was only estimated once.</summary>
+    public string LastRejectedReason { get; private set; } = "";
+
     public void ResetCycle()
     {
         _rateLimitedThisCycle.Clear();
@@ -69,6 +76,7 @@ public sealed class Estimator
         var started = System.Diagnostics.Stopwatch.StartNew();
         LastApiCostUsd = 0;
         LastRejectedEstimate = null;
+        LastRejectedReason = "";
         var estimate = _config.MultiProvider
             ? await EstimateMultiAsync(market, ct)
             : await EstimateSingleAsync(market, ct);
@@ -312,40 +320,34 @@ public sealed class Estimator
         Dictionary<string, double>? providerEstimates = null, double? fairProbabilityOverride = null)
     {
         if (rawEstimates.Count == 0) return null;
-        if (rawEstimates.Count < 2)
-            _log.LogWarning("Only {Count} valid estimates for: {Question}", rawEstimates.Count, Truncate(market.Question, 60));
 
         List<double> trimmed = rawEstimates.Count >= 4
             ? rawEstimates.OrderBy(x => x).Skip(1).Take(rawEstimates.Count - 2).ToList()
             : rawEstimates;
 
         var fairProb = fairProbabilityOverride ?? trimmed.Average();
-        var confidence = rawEstimates.Count > 1 ? StdDev(rawEstimates) : 1.0;
+        var confidence = rawEstimates.Count > 1 ? StdDev(rawEstimates) : 0.0;
+
+        // A single usable estimate is not a consensus. Confidence used to be forced to
+        // 1.0 here, and uncertainty = confidence x uncertainty_edge_multiplier then
+        // subtracted a full 100pp from both sides of every edge: a market priced 34%
+        // with one 34% estimate logged edge=-102% instead of a skip. Reject it and
+        // keep the record for calibration instead of inventing an edge.
+        if (rawEstimates.Count == 1 && _config.EnsembleSize > 1)
+        {
+            _log.LogWarning("SKIP (single estimate, no consensus): {Question}",
+                Truncate(market.Question, 60));
+            return Reject(market, rawEstimates, fairProb, 1.0, firstReasoning, totalInput,
+                totalOutput, apiCostUsd, providerEstimates, "single_estimate");
+        }
 
         var label = string.IsNullOrEmpty(note) ? "" : $"[{note}] ";
         if (rawEstimates.Count >= 2 && confidence > _config.MaxEstimateStd)
         {
             _log.LogInformation("SKIP (low confidence): {Question} std={Std:F3} > max={Max:F3}",
                 Truncate(market.Question, 50), confidence, _config.MaxEstimateStd);
-            LastRejectedEstimate = new Estimate
-            {
-                MarketConditionId = market.ConditionId,
-                Question = market.Question,
-                FairProbability = fairProb,
-                RawEstimates = rawEstimates,
-                Confidence = confidence,
-                ReasoningSummary = firstReasoning,
-                InputTokensUsed = totalInput,
-                OutputTokensUsed = totalOutput,
-                ApiCostUsd = apiCostUsd,
-                ProviderEstimates = providerEstimates ?? [],
-                PromptVersion = PromptVersion,
-                PromptSha256 = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(
-                    SystemPrompt + "\n\n" + BuildUserPrompt(market)))).ToLowerInvariant(),
-                ProviderModels = (providerEstimates ?? []).Keys
-                    .ToDictionary(provider => provider, GetModelForProvider),
-            };
-            return null;
+            return Reject(market, rawEstimates, fairProb, confidence, firstReasoning, totalInput,
+                totalOutput, apiCostUsd, providerEstimates, "no_confidence");
         }
 
         _log.LogInformation("Estimate: {Label}{Question} -> {Prob:P2} (n={Count}, std={Std:F3})",
@@ -369,6 +371,34 @@ public sealed class Estimator
             ProviderModels = (providerEstimates ?? []).Keys
                 .ToDictionary(provider => provider, GetModelForProvider),
         };
+    }
+
+    /// <summary>Record a rejected estimate for calibration and return null, so the
+    /// caller cannot trade on an edge that does not exist.</summary>
+    private Estimate? Reject(MarketInfo market, List<double> rawEstimates, double fairProb, double confidence,
+        string firstReasoning, int totalInput, int totalOutput, double apiCostUsd,
+        Dictionary<string, double>? providerEstimates, string reason)
+    {
+        LastRejectedReason = reason;
+        LastRejectedEstimate = new Estimate
+        {
+            MarketConditionId = market.ConditionId,
+            Question = market.Question,
+            FairProbability = fairProb,
+            RawEstimates = rawEstimates,
+            Confidence = confidence,
+            ReasoningSummary = firstReasoning,
+            InputTokensUsed = totalInput,
+            OutputTokensUsed = totalOutput,
+            ApiCostUsd = apiCostUsd,
+            ProviderEstimates = providerEstimates ?? [],
+            PromptVersion = PromptVersion,
+            PromptSha256 = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(
+                SystemPrompt + "\n\n" + BuildUserPrompt(market)))).ToLowerInvariant(),
+            ProviderModels = (providerEstimates ?? []).Keys
+                .ToDictionary(provider => provider, GetModelForProvider),
+        };
+        return null;
     }
 
     private async Task<CallResult?> SingleCallAsync(MarketInfo market, string provider, CancellationToken ct)

@@ -492,6 +492,25 @@ var outOfRangeEstimator = new Estimator(invalidJsonConfig, outOfRangeHttp,
 if (await outOfRangeEstimator.EstimateAsync(watchMarket) is not null)
     throw new Exception("Out-of-range model probability should be rejected");
 
+// One surviving estimate out of a configured ensemble is not a consensus. It must
+// never be traded as if confidence were 1.0 — that subtracted 100pp from every
+// edge (fair 34% vs market 34% logged as edge=-102%) instead of skipping.
+using (var singleShotHttp = new HttpClient(new SingleShotResponseHandler(
+    """{"choices":[{"message":{"content":"{\"probability\":0.34,\"reasoning\":\"only provider left\"}"}}],"usage":{"prompt_tokens":1,"completion_tokens":1}}""")))
+{
+    var singleEstimator = new Estimator(new BotConfig
+    {
+        AiProvider = "openai", OpenAiApiKey = "test", EnsembleSize = 3,
+        UncertaintyEdgeMultiplier = 1,
+    }, singleShotHttp, loggerFactory.CreateLogger<Estimator>());
+    if (await singleEstimator.EstimateAsync(watchMarket) is not null)
+        throw new Exception("A single usable estimate must not become a tradeable consensus");
+    if (singleEstimator.LastRejectedReason != "single_estimate")
+        throw new Exception($"Single estimate rejection reason missing: {singleEstimator.LastRejectedReason}");
+    if (singleEstimator.LastRejectedEstimate?.RawEstimates.Count != 1)
+        throw new Exception("Single estimate must stay in the calibration journal");
+}
+
 var formatCapture = new RequestCaptureHandler();
 Estimate? formatEstimate;
 using (var formatHttp = new HttpClient(formatCapture))
@@ -856,6 +875,18 @@ sealed class StaticResponseHandler(string body) : HttpMessageHandler
 {
     protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(body) });
+}
+
+// Answers the first ensemble call and fails the rest: this is the production case
+// where a multi-provider cycle loses providers and only one estimate survives.
+sealed class SingleShotResponseHandler(string body) : HttpMessageHandler
+{
+    private int _calls;
+
+    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        => Task.FromResult(Interlocked.Increment(ref _calls) == 1
+            ? new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(body) }
+            : new HttpResponseMessage(HttpStatusCode.InternalServerError));
 }
 
 // Fails the self-test when the request does not look the way the live API requires.

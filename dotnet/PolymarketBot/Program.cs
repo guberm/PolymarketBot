@@ -1076,13 +1076,16 @@ while (!cts.Token.IsCancellationRequested)
             {
                 // Record the low-confidence rejection so calibration can score even the
                 // wildest provider divergences (e.g. unanchored providers) once resolved.
+                var rejectReason = string.IsNullOrEmpty(estimator.LastRejectedReason)
+                    ? "no_confidence"
+                    : estimator.LastRejectedReason;
                 if (estimator.LastRejectedEstimate is { } rejected)
                     PersistenceService.AppendEstimateEvaluation(market, rejected, null,
                         config.MultiProvider ? "multi" : config.AiProvider,
-                        "skip", "no_confidence", config.DataDir, null, trackWatch: false,
+                        "skip", rejectReason, config.DataDir, null, trackWatch: false,
                         runId: runId, cycleId: $"{runId}:{cycle}");
-                log.LogInformation("  {Idx} SKIP (no usable estimate)", idx);
-                Con($"  {idx} -> {YELLOW}SKIP (no usable estimate){RESET}");
+                log.LogInformation("  {Idx} SKIP (no usable estimate: {Reason})", idx, rejectReason);
+                Con($"  {idx} -> {YELLOW}SKIP (no usable estimate: {rejectReason}){RESET}");
                 continue;
             }
             evaluatedMarkets.Add(market);
