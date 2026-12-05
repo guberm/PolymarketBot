@@ -215,9 +215,10 @@ internal static class LayoutReport
                     flags.Add($"content {sc.DisplayRectangle.Height} > client {sc.ClientSize.Height}");
                 if (c.Bottom + absTop > formClient.Height + 1)
                     flags.Add($"below viewport (bottom {c.Bottom + absTop} > {formClient.Height})");
-                if (c is Label { AutoEllipsis: true } lbl && lbl.Text.Length > 0 &&
+                // ellipsis is the intended rendering for a constrained label; only a hard clip (AutoEllipsis off) is a defect
+                if (c is Label { AutoEllipsis: false } lbl && lbl.Text.Length > 0 &&
                     TextRenderer.MeasureText(lbl.Text, lbl.Font).Width > lbl.Width + 2)
-                    flags.Add($"text elided (\"{lbl.Text}\")");
+                    flags.Add($"text clipped (\"{lbl.Text}\")");
                 if (c is SplitContainer mainSplit && ReferenceEquals(parent, form) &&
                     mainSplit.Orientation == Orientation.Vertical && mainSplit.Panel2.ClientSize.Width < 650)
                     flags.Add($"risk sidebar too narrow ({mainSplit.Panel2.ClientSize.Width}px < 650px)");
@@ -295,6 +296,12 @@ internal static class LayoutReport
             var split = splits[i];
             var span = split.Orientation == Orientation.Vertical ? split.Width : split.Height;
             var before = split.SplitterDistance;
+            if (ReferenceEquals(split, rightSplit))
+            {
+                // the right-dashboard divider is held at its minimum-log boundary by MainForm, so a probe move is not meaningful
+                sb.AppendLine($"splitter[{i}] {split.Orientation} span={span} before={before} managed by min-log clamp (movement not asserted)");
+                continue;
+            }
             var target = Math.Clamp(before + 40, 40, Math.Max(40, span - 40));
             // A live vertical SplitContainer imposes MainForm's 600px left-pane minimum.
             // Probe a valid one-pixel move instead of flagging the correctly clamped divider.

@@ -25,7 +25,7 @@ public sealed class MainForm : Form
     // header
     private readonly Widgets.Badge _statusBadge = new();
     private readonly Widgets.Badge _haltedBadge = new();
-    private readonly Label _dataDirLabel = new() { AutoEllipsis = true, ForeColor = Theme.Text3 };
+    private readonly Label _dataDirLabel = new() { AutoSize = true, ForeColor = Theme.Text3 };
     private readonly Label _lastUpdated = new() { ForeColor = Theme.Text3, AutoSize = true };
     private readonly Widgets.FlatButton _langBtn;
     private readonly Widgets.FlatButton _themeBtn;
@@ -238,14 +238,39 @@ public sealed class MainForm : Form
 
     private void PositionHeaderRight()
     {
-        // fixed row layout: place controls left-to-right with equal gaps — no overlap possible
-        var x = 0;
-        foreach (Control c in _headerRight.Controls)
+        // right-aligned row that never overflows: when the header is narrow the least important
+        // controls (timestamp, language) hide first, while Start/Stop and Config keep the edge
+        var host = _headerRight.Parent;
+        var left = host?.Controls.OfType<FlowLayoutPanel>().FirstOrDefault();
+        var pad = Theme.PadM * 2;
+        var available = host is null
+            ? int.MaxValue
+            : Math.Max(120, host.ClientSize.Width - pad - (left?.PreferredSize.Width ?? 0) - Theme.BtnGap);
+        var total = _headerRight.Controls.Cast<Control>().Sum(c => c.Width + Theme.BtnGap);
+        if (total > available)
         {
-            c.Location = new Point(x, 0);
-            x += c.Width + Theme.BtnGap;
+            var x = available;
+            for (var i = _headerRight.Controls.Count - 1; i >= 0; i--)
+            {
+                var c = _headerRight.Controls[i];
+                x -= c.Width;
+                c.Visible = x >= 0;
+                c.Location = new Point(Math.Max(0, x), 0);
+                x -= Theme.BtnGap;
+            }
+            _headerRight.Width = available + Theme.PadM;
         }
-        _headerRight.Width = x + Theme.PadM;
+        else
+        {
+            var x = 0;
+            foreach (Control c in _headerRight.Controls)
+            {
+                c.Visible = true;
+                c.Location = new Point(x, 0);
+                x += c.Width + Theme.BtnGap;
+            }
+            _headerRight.Width = x + Theme.PadM;
+        }
     }
 
     private void BuildStats()
@@ -1698,13 +1723,16 @@ public sealed class MainForm : Form
             .ToList();
         if (sells.Count == 0)
         {
-            _exitList.Controls.Add(new Label
+            var emptyExit = new Label
             {
                 Text = I18n.T("emptyNoTrades"),
                 ForeColor = Theme.Text3,
-                AutoSize = true,
+                AutoSize = false,
+                AutoEllipsis = true,
                 Margin = new Padding(Theme.PadM),
-            });
+            };
+            emptyExit.Size = TextRenderer.MeasureText(emptyExit.Text, emptyExit.Font, new Size(460, int.MaxValue));
+            _exitList.Controls.Add(emptyExit);
             return;
         }
         var counts = sells.GroupBy(t => DashboardModel.Str(t, "exit_reason"))
@@ -1834,13 +1862,16 @@ public sealed class MainForm : Form
         _attentionList.Controls.Clear();
         if (items.Count == 0)
         {
-            _attentionList.Controls.Add(new Label
+            var emptyAttention = new Label
             {
                 Text = "✓ " + I18n.T("allClear"),
                 ForeColor = Theme.Green,
-                AutoSize = true,
+                AutoSize = false,
+                AutoEllipsis = true,
                 Margin = new Padding(Theme.PadM),
-            });
+            };
+            emptyAttention.Size = TextRenderer.MeasureText(emptyAttention.Text, emptyAttention.Font, new Size(460, int.MaxValue));
+            _attentionList.Controls.Add(emptyAttention);
             _attentionList.ResumeLayout();
             _attentionList.AutoScrollPosition = new Point(Math.Abs(attScroll.X), Math.Abs(attScroll.Y));
             return;
@@ -1882,6 +1913,8 @@ public sealed class MainForm : Form
                 MaximumSize = new Size(300, 0),
                 Location = new Point(16, title.Bottom),
             };
+            // the detail label had no explicit width, so it hard-clipped at the Label default 100px
+            detail.Width = 300;
             detail.Size = TextRenderer.MeasureText(detail.Text, detail.Font, new Size(300, int.MaxValue));
             Controls.Add(title);
             Controls.Add(detail);

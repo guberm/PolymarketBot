@@ -175,6 +175,7 @@ public static class Widgets
         private readonly Label _sub = new() { Font = Theme.MonoTiny, ForeColor = Theme.Text3, AutoSize = false, AutoEllipsis = true, UseMnemonic = false, BackColor = Theme.Bg2 };
         private readonly Panel _barWrap = new() { Height = 4 };
         private readonly Panel _bar = new() { Width = 0, Height = 4, BackColor = Theme.Green };
+        private double _barFrac;
 
         public StatCard()
         {
@@ -212,6 +213,9 @@ public static class Widgets
             _value.SetBounds(pad, subY - valueHeight - 2, Width - pad * 2, valueHeight);
             _sub.SetBounds(pad, subY, Width - pad * 2, subH);
             _barWrap.SetBounds(pad, barY, Width - pad * 2, 4);
+            _bar.Height = 4;
+            // a zero-progress bar must still render at least one pixel; also rescale on resize
+            _bar.Width = Math.Max(1, (int)Math.Clamp(_barFrac * _barWrap.Width, 0, _barWrap.Width));
         }
 
         public void Set(string title, string value, Color color, string sub, double barFrac, Color barColor)
@@ -221,8 +225,8 @@ public static class Widgets
             _value.ForeColor = color;
             _sub.Text = sub;
             _bar.BackColor = barColor;
-            _bar.Height = 4;
-            _bar.Width = (int)Math.Clamp(barFrac * (_barWrap.Width), 0, _barWrap.Width);
+            _barFrac = barFrac;
+            LayoutChildren();
         }
 
         protected override void OnPaint(PaintEventArgs e)
