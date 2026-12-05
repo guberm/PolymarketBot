@@ -53,6 +53,139 @@ internal static class LayoutReport
             }
         }
 
+        var mainSplit = form.Controls.OfType<SplitContainer>()
+            .FirstOrDefault(split => split.Orientation == Orientation.Vertical);
+        var rightSplit = mainSplit?.Panel2.Controls.OfType<SplitContainer>()
+            .FirstOrDefault(split => split.Orientation == Orientation.Horizontal);
+        var tilesField = typeof(MainForm).GetField("_tiles",
+            System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
+        if (rightSplit is null || tilesField?.GetValue(form) is not IDictionary<string, Widgets.Card> dashboardTiles)
+        {
+            problems++;
+            sb.AppendLine("RIGHT_DASHBOARD_MISSING: expected right section splitter and registered tiles");
+        }
+        else
+        {
+            const int maxStatusHeight = 140;
+            const int minRiskHeight = 280;
+            var minLogHeight = height <= 750 ? 120 : 180;
+            foreach (var key in new[] { "attention", "providers" })
+            {
+                if (!dashboardTiles.TryGetValue(key, out var status))
+                {
+                    problems++;
+                    sb.AppendLine($"STATUS_CARD_MISSING[{key}]");
+                    continue;
+                }
+                if (status.Visible && status.Height > maxStatusHeight)
+                {
+                    problems++;
+                    sb.AppendLine($"STATUS_CARD_TOO_TALL[{key}]: {status.Height}px > {maxStatusHeight}px");
+                }
+            }
+            if (dashboardTiles.TryGetValue("risk", out var risk) && risk.Visible && risk.Height < minRiskHeight)
+            {
+                problems++;
+                sb.AppendLine($"RISK_CARD_TOO_SHORT: {risk.Height}px < {minRiskHeight}px");
+            }
+            if (dashboardTiles.TryGetValue("log", out var liveLog) && liveLog.Height < minLogHeight)
+            {
+                problems++;
+                sb.AppendLine($"LIVE_LOG_TOO_SHORT: {liveLog.Height}px < {minLogHeight}px");
+            }
+
+            var reflowField = typeof(MainForm).GetField("_rightDashboardReflow",
+                System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
+            var reflow = reflowField?.GetValue(form) as Action;
+            var rightTileKeys = new[] { "attention", "providers", "risk", "exit" };
+            if (reflow is null || rightTileKeys.Any(key => !dashboardTiles.ContainsKey(key)))
+            {
+                problems++;
+                sb.AppendLine("RIGHT_TILE_REFLOW_MISSING: no reflow callback or registered right cards");
+            }
+            else
+            {
+                var rightTiles = rightTileKeys.ToDictionary(key => key, key => dashboardTiles[key]);
+                var priorVisibility = rightTiles.ToDictionary(pair => pair.Key, pair => pair.Value.Visible);
+                try
+                {
+                    foreach (var card in rightTiles.Values) card.Visible = true;
+                    reflow();
+                    foreach (var (key, card) in rightTiles)
+                    {
+                        card.Visible = false;
+                        reflow();
+                        if (card.Parent is not null || rightTiles.Values.Any(other => other.Visible && (other.Width <= 0 || other.Height <= 0)))
+                        {
+                            problems++;
+                            sb.AppendLine($"RIGHT_TILE_HIDE_GAP[{key}]: hidden tile retained a cell or visible sibling collapsed");
+                        }
+                        card.Visible = true;
+                        reflow();
+                    }
+                }
+                finally
+                {
+                    foreach (var (key, card) in rightTiles) card.Visible = priorVisibility[key];
+                    reflow();
+                    form.PerformLayout();
+                    Application.DoEvents();
+                }
+            }
+            sb.AppendLine($"right_dashboard client={rightSplit.Width}x{rightSplit.Height} upper={rightSplit.Panel1.Height} log={rightSplit.Panel2.Height}");
+            var rightHost = rightSplit.Panel1.Controls.OfType<Panel>().FirstOrDefault();
+            var rightGrid = rightHost?.Controls.OfType<TableLayoutPanel>().FirstOrDefault();
+            if (rightGrid is not null)
+            {
+                sb.AppendLine($"right_grid client={rightHost!.ClientSize.Width}x{rightHost.ClientSize.Height} scroll={(rightHost is ScrollableControl sc ? sc.DisplayRectangle.Height : -1)} grid={rightGrid.Width}x{rightGrid.Height} rows={rightGrid.RowCount} cols={rightGrid.ColumnCount}");
+                foreach (var key in new[] { "attention", "providers", "risk", "exit" })
+                {
+                    if (dashboardTiles.TryGetValue(key, out var card))
+                    {
+                        var cell = rightGrid.GetPositionFromControl(card);
+                        sb.AppendLine($"right_tile[{key}] visible={card.Visible} parent={card.Parent?.GetType().Name ?? "none"} cell={cell.Column},{cell.Row} bounds={card.Bounds}");
+                    }
+                }
+                var singleColumn = rightHost!.ClientSize.Width < 620;
+                var expectedColumns = singleColumn ? 1 : 2;
+                if (rightGrid.ColumnCount != expectedColumns)
+                {
+                    problems++;
+                    sb.AppendLine($"RIGHT_GRID_COLUMNS: got {rightGrid.ColumnCount}, expected {expectedColumns} at width {rightHost.ClientSize.Width}");
+                }
+                var expectedRow = 0;
+                foreach (var key in new[] { "attention", "providers", "risk", "exit" })
+                {
+                    if (!dashboardTiles.TryGetValue(key, out var card) || !card.Visible) continue;
+                    var position = rightGrid.GetPositionFromControl(card);
+                    var expectedColumn = singleColumn ? 0 : key is "attention" or "risk" ? 0 : 1;
+                    var wantedRow = key is "attention" or "providers" ? 0 : (dashboardTiles["attention"].Visible || dashboardTiles["providers"].Visible ? 1 : 0);
+                    if (singleColumn)
+                    {
+                        wantedRow = expectedRow++;
+                        expectedColumn = 0;
+                    }
+                    if (position.Column != expectedColumn || position.Row != wantedRow)
+                    {
+                        problems++;
+                        sb.AppendLine($"RIGHT_TILE_CELL[{key}]: got {position.Column},{position.Row}, expected {expectedColumn},{wantedRow}");
+                    }
+                }
+                if (!singleColumn && dashboardTiles["attention"].Visible && dashboardTiles["providers"].Visible &&
+                    Math.Abs(dashboardTiles["attention"].Height - dashboardTiles["providers"].Height) > 1)
+                {
+                    problems++;
+                    sb.AppendLine($"RIGHT_STATUS_HEIGHTS: attention={dashboardTiles["attention"].Height}px providers={dashboardTiles["providers"].Height}px");
+                }
+                if (!singleColumn && dashboardTiles["risk"].Visible && dashboardTiles["exit"].Visible &&
+                    Math.Abs(dashboardTiles["risk"].Height - dashboardTiles["exit"].Height) > 1)
+                {
+                    problems++;
+                    sb.AppendLine($"RIGHT_CONTENT_HEIGHTS: risk={dashboardTiles["risk"].Height}px exit={dashboardTiles["exit"].Height}px");
+                }
+            }
+        }
+
         var formClient = form.ClientSize;
         void Walk(Control parent, int depth, int absTop)
         {
@@ -72,9 +205,12 @@ internal static class LayoutReport
                 // an empty label legitimately measures 0 until it has text — not a defect
                 var emptyLabel = c is Label { Text.Length: 0 };
                 if (!emptyLabel && (c.Width <= 0 || c.Height <= 0)) flags.Add("zero");
-                if (c.Right > parent.ClientSize.Width + 1 || c.Bottom > parent.ClientSize.Height + 1 ||
+                var parentBounds = parent is ScrollableControl { AutoScroll: true } scrollParent
+                    ? scrollParent.DisplayRectangle
+                    : new Rectangle(Point.Empty, parent.ClientSize);
+                if (c.Right > parentBounds.Width + 1 || c.Bottom > parentBounds.Height + 1 ||
                     c.Left < -1 || c.Top < -1)
-                    flags.Add($"escapes parent {parent.ClientSize.Width}x{parent.ClientSize.Height}");
+                    flags.Add($"escapes parent {parentBounds.Width}x{parentBounds.Height}");
                 if (c is ScrollableControl { AutoScroll: false } sc && sc.DisplayRectangle.Height > sc.ClientSize.Height + 2)
                     flags.Add($"content {sc.DisplayRectangle.Height} > client {sc.ClientSize.Height}");
                 if (c.Bottom + absTop > formClient.Height + 1)
@@ -98,6 +234,21 @@ internal static class LayoutReport
                 sb.AppendLine($"{pad}{kind} {label} bounds={c.Left},{c.Top} {c.Width}x{c.Height}{extra}{hiddenMark}" +
                               (flags.Count > 0 ? "  << " + string.Join("; ", flags) : ""));
                 Walk(c, depth + 1, childTop);
+            }
+            if (parent is TableLayoutPanel riskGrid && riskGrid.Controls.OfType<Widgets.RiskMeter>().Count() == 6)
+            {
+                var meters = riskGrid.Controls.OfType<Widgets.RiskMeter>()
+                    .OrderBy(m => m.Top).ToList();
+                for (var i = 1; i < meters.Count; i++)
+                {
+                    var overlap = meters[i - 1].Bottom - meters[i].Top;
+                    if (overlap > 0)
+                    {
+                        problems++;
+                        sb.AppendLine($"RISK_METER_OVERLAP: row[{i - 1}] bottom={meters[i - 1].Bottom} " +
+                                      $"row[{i}] top={meters[i].Top} overlap={overlap}px");
+                    }
+                }
             }
         }
 
@@ -145,6 +296,16 @@ internal static class LayoutReport
             var span = split.Orientation == Orientation.Vertical ? split.Width : split.Height;
             var before = split.SplitterDistance;
             var target = Math.Clamp(before + 40, 40, Math.Max(40, span - 40));
+            // A live vertical SplitContainer imposes MainForm's 600px left-pane minimum.
+            // Probe a valid one-pixel move instead of flagging the correctly clamped divider.
+            if (split.Orientation == Orientation.Vertical && ReferenceEquals(split, form.Controls.OfType<SplitContainer>().FirstOrDefault()))
+                target = Math.Clamp(before + 1, 600, span - 650 - split.SplitterWidth);
+            var priorPanel1Collapsed = split.Panel1Collapsed;
+            var priorPanel2Collapsed = split.Panel2Collapsed;
+            if (split.Orientation == Orientation.Horizontal && split.Parent is SplitterPanel parentPane &&
+                parentPane.Parent is SplitContainer owner && ReferenceEquals(owner.Panel2, parentPane) &&
+                ReferenceEquals(split, owner.Panel2.Controls.OfType<SplitContainer>().FirstOrDefault()))
+                split.Panel1Collapsed = false;
             split.SplitterDistance = target;
             Application.DoEvents();
             var after = split.SplitterDistance;
@@ -155,6 +316,9 @@ internal static class LayoutReport
             sb.AppendLine($"splitter[{i}] {split.Orientation} span={span} before={before} target={target} after={after} moved={moved}" +
                           (missedTarget ? "  << DID NOT REACH TARGET" : moved < 0 ? "  << MOVED BACKWARDS" : ""));
             if (missedTarget || moved < 0) problems++;
+            split.SplitterDistance = before;
+            if (split.Panel1Collapsed != priorPanel1Collapsed) split.Panel1Collapsed = priorPanel1Collapsed;
+            if (split.Panel2Collapsed != priorPanel2Collapsed) split.Panel2Collapsed = priorPanel2Collapsed;
         }
 
         sb.AppendLine($"refresh_ms_avg={sw.ElapsedMilliseconds / (double)runs:F1} over {runs} runs");

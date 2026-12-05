@@ -63,6 +63,7 @@ public sealed class MainForm : Form
     private readonly FlowLayoutPanel _providerList = MakeList();
     private readonly FlowLayoutPanel _riskList = MakeList();
     private readonly List<Widgets.RiskMeter> _riskMeters = new();
+    private Action? _rightDashboardReflow;
     // true while a splitter is dragged: re-applying the stored fraction mid-drag snapped it back
     private readonly Dictionary<SplitContainer, (int Span, int Distance)> _splitSpans = new();
     private bool _draggingSplitter;
@@ -634,6 +635,11 @@ public sealed class MainForm : Form
                         ? new RowStyle(SizeType.Absolute, 0)
                         : new RowStyle(SizeType.Percent, 100f / Math.Max(1, table.RowCount));
             }
+            else if (parent is Panel panelHost && panelHost.Parent is SplitContainer splitHost)
+            {
+                if (ReferenceEquals(splitHost.Panel1, panelHost)) splitHost.Panel1Collapsed = hiddenNow;
+                else if (ReferenceEquals(splitHost.Panel2, panelHost)) splitHost.Panel2Collapsed = hiddenNow;
+            }
         }
         // The chart split itself collapses hidden pnl/category panels above. When BOTH are
         // hidden, collapse the chart stack's parent pane too; otherwise its old splitter size
@@ -645,6 +651,7 @@ public sealed class MainForm : Form
             chartStack.Panel1Collapsed = !pnlCard.Visible && !categoryCard.Visible;
 
         ReflowTileHosts();
+        _rightDashboardReflow?.Invoke();
         PerformLayout();
     }
 
@@ -878,29 +885,36 @@ public sealed class MainForm : Form
 
     private void BuildRightColumn(Control parentPanel)
     {
+        const int statusCardHeight = 120;
+        const int contentCardHeight = 294;
+        const int minimumLogHeight = 135;
+        const int narrowStatusCardHeight = 118;
+        var cellGap = Theme.CardGap / 2;
+        var gridScroll = new Panel
+        {
+            Dock = DockStyle.Fill,
+            AutoScroll = true,
+            BackColor = Theme.Bg,
+            Padding = Padding.Empty,
+            Margin = Padding.Empty,
+        };
         var right = new SplitContainer
         {
             Dock = DockStyle.Fill,
             Orientation = Orientation.Horizontal,
             SplitterWidth = Theme.Splitter,
-            FixedPanel = FixedPanel.Panel2,
+            FixedPanel = FixedPanel.None,
             BackColor = Theme.Bg,
         };
-
-        // upper 2×2 grid: attention / providers / risk / exits
-        var upper = new TableLayoutPanel
+        var grid = new TableLayoutPanel
         {
-            Dock = DockStyle.Fill,
+            Location = Point.Empty,
             ColumnCount = 2,
             RowCount = 2,
             BackColor = Theme.Bg,
-            Padding = new Padding(0),
-            Margin = new Padding(0),
+            Padding = new Padding(cellGap),
+            Margin = Padding.Empty,
         };
-        upper.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
-        upper.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
-        upper.RowStyles.Add(new RowStyle(SizeType.Percent, 50));
-        upper.RowStyles.Add(new RowStyle(SizeType.Percent, 50));
 
         var attentionCard = new Widgets.Card(I18n.T("attentionTitle")) { Dock = DockStyle.Fill, Margin = new Padding(0, 0, Theme.CardGap, Theme.CardGap) };
         RegisterTile("attention", attentionCard);
@@ -917,73 +931,130 @@ public sealed class MainForm : Form
         _attentionCount.TextChanged += (_, _) => LayoutAttentionCount();
         LayoutAttentionCount();
         attentionCard.Body.Controls.Add(_attentionList);
-        upper.Controls.Add(attentionCard, 0, 0);
 
         var providersCard = new Widgets.Card(I18n.T("providerHealth")) { Dock = DockStyle.Fill, Margin = new Padding(Theme.CardGap, 0, 0, Theme.CardGap) };
         RegisterTile("providers", providersCard);
         providersCard.Body.Controls.Add(_providerList);
-        upper.Controls.Add(providersCard, 1, 0);
 
         var riskCard = new Widgets.Card(I18n.T("riskLimits")) { Dock = DockStyle.Fill, Margin = new Padding(0, 0, Theme.CardGap, 0) };
         RegisterTile("risk", riskCard);
         var riskGrid = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 6, BackColor = Theme.Bg2, Padding = Padding.Empty, Margin = Padding.Empty };
         for (var i = 0; i < 6; i++)
         {
-            var meter = new Widgets.RiskMeter { Dock = DockStyle.Fill, Height = 34, MinimumSize = new Size(0, 34), Margin = new Padding(Theme.PadS, 2, Theme.PadS, 2) };
+            var meter = new Widgets.RiskMeter { Dock = DockStyle.Fill, Height = 34, MinimumSize = new Size(0, 34), Margin = new Padding(Theme.PadS, 4, Theme.PadS, 4) };
             _riskMeters.Add(meter);
-            riskGrid.RowStyles.Add(new RowStyle(SizeType.Percent, 100f / 6));
+            riskGrid.RowStyles.Add(new RowStyle(SizeType.Absolute, 42));
             riskGrid.Controls.Add(meter, 0, i);
         }
         riskCard.Body.Controls.Add(riskGrid);
-        upper.Controls.Add(riskCard, 0, 1);
 
         var exitCard = new Widgets.Card(I18n.T("exitBreakdown")) { Dock = DockStyle.Fill, Margin = new Padding(Theme.CardGap, 0, 0, 0) };
         RegisterTile("exit", exitCard);
         _exitList.SizeChanged += (_, _) => FitListRows(_exitList);
         exitCard.Body.Controls.Add(_exitList);
-        upper.Controls.Add(exitCard, 1, 1);
-
-        // At ~620px the right column cannot hold two cards side by side without clipping titles.
-        void ArrangeUpper()
+        var statusCards = new[] { (Key: "attention", Card: attentionCard), (Key: "providers", Card: providersCard) };
+        var contentCards = new[] { (Key: "risk", Card: riskCard), (Key: "exit", Card: exitCard) };
+        bool TileVisible(string key, Widgets.Card card) => _tiles.TryGetValue(key, out var registered) && registered.Visible;
+        int lastSpan = 0;
+        int lastDistance = 0;
+        int RequiredGridHeight(int width)
         {
-            var single = upper.Width > 0 && upper.Width < 620;
-            var cards = upper.Controls.Cast<Control>().OfType<Widgets.Card>().ToList();
-            if (upper.ColumnCount == (single ? 1 : 2) && upper.RowCount == (single ? cards.Count : 2)) return;
-            upper.SuspendLayout();
-            upper.ColumnCount = single ? 1 : 2;
-            upper.RowCount = single ? cards.Count : 2;
-            upper.ColumnStyles.Clear();
-            upper.RowStyles.Clear();
-            for (var c = 0; c < upper.ColumnCount; c++)
-                upper.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f / upper.ColumnCount));
-            for (var r = 0; r < upper.RowCount; r++)
-                upper.RowStyles.Add(new RowStyle(SizeType.Percent, 100f / upper.RowCount));
-
-            // Rebuild in semantic row-major order so the paired card margins are symmetric.
-            upper.Controls.Clear();
-            foreach (var card in cards) upper.Controls.Add(card);
-            for (var i = 0; i < cards.Count; i++)
-            {
-                var col = single ? 0 : i % 2;
-                var row = single ? i : i / 2;
-                upper.SetCellPosition(cards[i], new TableLayoutPanelCellPosition(col, row));
-            }
-            foreach (var card in cards)
-            {
-                var cell = upper.GetPositionFromControl(card);
-                var isRight = !single && cell.Column == 1;
-                var isBottom = single ? cell.Row < cards.Count - 1 : cell.Row < 1;
-                card.Margin = new Padding(isRight ? Theme.CardGap : 0, 0,
-                    isRight ? 0 : Theme.CardGap, isBottom ? Theme.CardGap : 0);
-            }
-            upper.ResumeLayout(true);
+            var narrow = width < 620;
+            var visibleStatus = statusCards.Count(item => TileVisible(item.Key, item.Card));
+            var visibleContent = contentCards.Count(item => TileVisible(item.Key, item.Card));
+            var statusRows = narrow ? visibleStatus : visibleStatus > 0 ? 1 : 0;
+            var contentRows = narrow ? visibleContent : (visibleContent + 1) / 2;
+            return (statusRows * (narrow ? narrowStatusCardHeight : statusCardHeight)) + (contentRows * contentCardHeight) +
+                   ((statusRows + contentRows + 1) * Theme.CardGap);
         }
+        void ReflowRightDashboard()
+        {
+            if (gridScroll.ClientSize.Width <= 0) return;
+            var narrow = gridScroll.ClientSize.Width < 620;
+            var statuses = statusCards.Where(item => TileVisible(item.Key, item.Card)).ToList();
+            var contents = contentCards.Where(item => TileVisible(item.Key, item.Card)).ToList();
+            var columns = narrow ? 1 : 2;
+            var planned = new List<(Widgets.Card Card, int Column, int Row, int Span, int Height)>();
+            var rowCount = 1;
+            if (narrow)
+            {
+                var r = 0;
+                foreach (var item in statuses)
+                    planned.Add((item.Card, 0, r++, 1, narrowStatusCardHeight + Theme.CardGap));
+                foreach (var item in contents)
+                    planned.Add((item.Card, 0, r++, 1, contentCardHeight + Theme.CardGap));
+                rowCount = Math.Max(1, r);
+            }
+            else
+            {
+                for (var column = 0; column < statuses.Count; column++)
+                    planned.Add((statuses[column].Card, column, 0, 1, statusCardHeight + Theme.CardGap));
+                var contentRowIndex = statuses.Count > 0 ? 1 : 0;
+                for (var column = 0; column < contents.Count; column++)
+                    planned.Add((contents[column].Card, column, contentRowIndex, 1, contentCardHeight + Theme.CardGap));
+                rowCount = Math.Max(1, contents.Count > 0 ? contentRowIndex + 1 : (statuses.Count > 0 ? 1 : 1));
+            }
 
-        right.Panel1.Controls.Add(upper);
-        right.Panel1.SizeChanged += (_, _) => ArrangeUpper();
-        upper.SizeChanged += (_, _) => ArrangeUpper();
+            grid.SuspendLayout();
+            grid.Controls.Clear();
+            grid.ColumnCount = columns;
+            grid.RowCount = rowCount;
+            grid.ColumnStyles.Clear();
+            grid.RowStyles.Clear();
+            for (var column = 0; column < columns; column++)
+                grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f / columns));
+            for (var index = 0; index < rowCount; index++)
+                grid.RowStyles.Add(new RowStyle(SizeType.Absolute,
+                    planned.Where(item => item.Row == index).Select(item => item.Height).DefaultIfEmpty(contentCardHeight).Max()));
+            foreach (var item in planned)
+            {
+                item.Card.Margin = new Padding(cellGap);
+                grid.Controls.Add(item.Card, item.Column, item.Row);
+                if (item.Span > 1) grid.SetColumnSpan(item.Card, item.Span);
+            }
+            grid.Width = gridScroll.ClientSize.Width;
+            grid.Height = RequiredGridHeight(gridScroll.ClientSize.Width);
+            grid.ResumeLayout(true);
+            gridScroll.AutoScrollMinSize = new Size(0, grid.Height);
+            right.Panel1Collapsed = planned.Count == 0;
+            var span = right.Height;
+            if (span >= minimumLogHeight + right.SplitterWidth + 80 && !_draggingSplitter)
+            {
+                var upperMin = Math.Min(grid.Height, span - minimumLogHeight - right.SplitterWidth);
+                var distance = Math.Clamp(right.SplitterDistance, Math.Max(80, upperMin),
+                    span - minimumLogHeight - right.SplitterWidth);
+                if (distance != right.SplitterDistance) right.SplitterDistance = distance;
+            }
+        }
+        _rightDashboardReflow = ReflowRightDashboard;
+        right.Panel1.Controls.Add(gridScroll);
+        gridScroll.Controls.Add(grid);
+        gridScroll.SizeChanged += (_, _) => ReflowRightDashboard();
+        right.SizeChanged += (_, _) => ReflowRightDashboard();
+        ReflowRightDashboard();
 
-        // log card
+        right.SplitterMoving += (_, e) =>
+        {
+            _draggingSplitter = true;
+            var span = right.Height;
+            if (span < minimumLogHeight + right.SplitterWidth + 80) return;
+            var minUpper = Math.Min(RequiredGridHeight(gridScroll.ClientSize.Width), span - minimumLogHeight - right.SplitterWidth);
+            e.SplitY = Math.Clamp(e.SplitY, Math.Max(80, minUpper), span - minimumLogHeight - right.SplitterWidth);
+        };
+        right.SizeChanged += (_, _) =>
+        {
+            ReflowRightDashboard();
+            var span = right.Height;
+            if (lastSpan > 0 && span > 0 && !_draggingSplitter)
+            {
+                var target = (int)Math.Round(span * (lastDistance / (double)lastSpan));
+                var upperMin = Math.Min(RequiredGridHeight(gridScroll.ClientSize.Width), span - minimumLogHeight - right.SplitterWidth);
+                target = Math.Clamp(target, Math.Max(80, upperMin), span - minimumLogHeight - right.SplitterWidth);
+                if (right.SplitterDistance != target) right.SplitterDistance = target;
+            }
+            lastSpan = span;
+            lastDistance = right.SplitterDistance;
+        };
         var logCard = new Widgets.Card(I18n.T("liveLog")) { Dock = DockStyle.Fill };
         RegisterTile("log", logCard);
         var logControls = new FlowLayoutPanel
@@ -1012,7 +1083,13 @@ public sealed class MainForm : Form
             // behind during layout, and a stale Right value overlaps the controls
             var titleW = TextRenderer.MeasureText(logCard._titleLabel.Text, logCard._titleLabel.Font).Width;
             var left = Math.Max(Theme.PadM + titleW + Theme.PadS, Theme.PadM);
-            var width = Math.Max(140, logCard.Header.Width - left - Theme.PadS);
+            var width = logCard.Header.Width - left - Theme.PadS;
+            if (width < 140)
+            {
+                left = Theme.PadM;
+                width = logCard.Header.Width - left - Theme.PadS;
+            }
+            width = Math.Max(1, width);
             var narrow = width < 460;
             logCard.Header.Height = narrow ? 58 : 30; // second control row when narrow
             logControls.SetBounds(left, 0, width, logCard.Header.Height);
@@ -1039,11 +1116,27 @@ public sealed class MainForm : Form
 
         parentPanel.Controls.Add(right);
 
-        right.SplitterMoved += (_, _) => _settings.Set("panel-upper-h", JsonSerializer.SerializeToNode((int)right.SplitterDistance));
+        right.SplitterMoved += (_, _) =>
+        {
+            _draggingSplitter = false;
+            var span = right.Height;
+            if (span <= 0) return;
+            _settings.Set("panel-upper-frac", JsonSerializer.SerializeToNode(Math.Round(right.SplitterDistance / (double)span, 4)));
+            _settings.Save();
+            lastSpan = span;
+            lastDistance = right.SplitterDistance;
+        };
         Load += (_, _) =>
         {
-            var savedH = _settings.GetInt("panel-upper-h", 0);
-            if (savedH >= 180) right.SplitterDistance = Math.Max(180, Math.Min(savedH, right.Height - 186));
+            var saved = _settings.GetDouble("panel-upper-frac", 0.58);
+            var span = right.Height;
+            if (span < minimumLogHeight + right.SplitterWidth + 80) return;
+            var upperMin = Math.Min(RequiredGridHeight(gridScroll.ClientSize.Width),
+                span - minimumLogHeight - right.SplitterWidth);
+            right.SplitterDistance = Math.Clamp((int)Math.Round(span * saved),
+                Math.Max(80, upperMin), span - minimumLogHeight - right.SplitterWidth);
+            lastSpan = span;
+            lastDistance = right.SplitterDistance;
         };
     }
 
@@ -1748,6 +1841,8 @@ public sealed class MainForm : Form
                 AutoSize = true,
                 Margin = new Padding(Theme.PadM),
             });
+            _attentionList.ResumeLayout();
+            _attentionList.AutoScrollPosition = new Point(Math.Abs(attScroll.X), Math.Abs(attScroll.Y));
             return;
         }
         foreach (var item in items)
@@ -1867,15 +1962,9 @@ public sealed class MainForm : Form
         _providerSig = provSig;
         _providerList.SuspendLayout();
         _providerList.Controls.Clear();
-        // rows must be chosen once, before the loop: a card body of 149px fits four 34px rows,
-        // a fifth one used to be drawn outside the card
-        var bodyHeight = Math.Max(0, _providerList.ClientSize.Height);
-        var maxRows = bodyHeight > 0 ? Math.Max(1, (bodyHeight - 2) / 34) : visible.Count;
-        var shown = visible.Take(maxRows).ToList();
-        // -2 per row for the panel margins, otherwise the last row pokes out of the card
-        var rowHeight = shown.Count > 0
-            ? Math.Clamp((bodyHeight - 2) / shown.Count - 2, 28, 40)
-            : 30;
+        // Keep every enabled provider reachable in the scrollable compact status card.
+        var shown = visible;
+        const int rowHeight = 36;
         foreach (var row in shown)
         {
             var state = row.Degraded ? I18n.T("degraded")
