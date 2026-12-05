@@ -66,27 +66,22 @@ internal static class LayoutReport
         }
         else
         {
-            const int maxStatusHeight = 140;
-            const int minRiskHeight = 280;
             var minLogHeight = height <= 750 ? 120 : 180;
-            foreach (var key in new[] { "attention", "providers" })
+            // The right tiles are user-resizable now, so a tall status row is the user's choice,
+            // not a defect. The honest gate is a sliver: a visible tile too small to read.
+            foreach (var key in new[] { "attention", "providers", "risk", "exit" })
             {
-                if (!dashboardTiles.TryGetValue(key, out var status))
+                if (!dashboardTiles.TryGetValue(key, out var tile))
                 {
                     problems++;
-                    sb.AppendLine($"STATUS_CARD_MISSING[{key}]");
+                    sb.AppendLine($"RIGHT_TILE_MISSING[{key}]");
                     continue;
                 }
-                if (status.Visible && status.Height > maxStatusHeight)
+                if (tile.Visible && (tile.Height < 60 || tile.Width < 120))
                 {
                     problems++;
-                    sb.AppendLine($"STATUS_CARD_TOO_TALL[{key}]: {status.Height}px > {maxStatusHeight}px");
+                    sb.AppendLine($"RIGHT_TILE_SLIVER[{key}]: {tile.Width}x{tile.Height} (resize it or hide it)");
                 }
-            }
-            if (dashboardTiles.TryGetValue("risk", out var risk) && risk.Visible && risk.Height < minRiskHeight)
-            {
-                problems++;
-                sb.AppendLine($"RISK_CARD_TOO_SHORT: {risk.Height}px < {minRiskHeight}px");
             }
             if (dashboardTiles.TryGetValue("log", out var liveLog) && liveLog.Height < minLogHeight)
             {
@@ -106,83 +101,67 @@ internal static class LayoutReport
             else
             {
                 var rightTiles = rightTileKeys.ToDictionary(key => key, key => dashboardTiles[key]);
-                var priorVisibility = rightTiles.ToDictionary(pair => pair.Key, pair => pair.Value.Visible);
+                var setHidden = typeof(MainForm).GetMethod("SetTileHidden",
+                    System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
+                void Hide(string key, bool hidden) => setHidden?.Invoke(form, new object[] { key, hidden });
                 try
                 {
-                    foreach (var card in rightTiles.Values) card.Visible = true;
+                    foreach (var key in rightTileKeys) Hide(key, false);
                     reflow();
                     foreach (var (key, card) in rightTiles)
                     {
-                        card.Visible = false;
+                        Hide(key, true);
                         reflow();
-                        if (card.Parent is not null || rightTiles.Values.Any(other => other.Visible && (other.Width <= 0 || other.Height <= 0)))
+                        // Each tile owns a SplitterPanel now: hiding it must collapse that pane so
+                        // the sibling takes the space. There is no grid cell to release any more.
+                        SplitterPanel? pane = null;
+                        SplitContainer? owner = null;
+                        for (Control? c = card.Parent; c is not null; c = c.Parent)
+                            if (c is SplitterPanel sp && sp.Parent is SplitContainer sc) { pane = sp; owner = sc; break; }
+                        var collapsed = owner is not null && pane is not null &&
+                            (ReferenceEquals(owner.Panel1, pane) ? owner.Panel1Collapsed : owner.Panel2Collapsed);
+                        if (!collapsed)
                         {
                             problems++;
-                            sb.AppendLine($"RIGHT_TILE_HIDE_GAP[{key}]: hidden tile retained a cell or visible sibling collapsed");
+                            sb.AppendLine($"RIGHT_TILE_HIDE_GAP[{key}]: hidden tile kept its space (owner={owner?.Orientation.ToString() ?? "none"}, collapsed=False)");
                         }
-                        card.Visible = true;
+                        Hide(key, false);
                         reflow();
+                    }
+                    foreach (var (key, card) in rightTiles)
+                    {
+                        if (card.Width <= 0 || card.Height <= 0)
+                        {
+                            problems++;
+                            sb.AppendLine($"RIGHT_TILE_EMPTY[{key}]: {card.Width}x{card.Height} with every tile shown");
+                        }
                     }
                 }
                 finally
                 {
-                    foreach (var (key, card) in rightTiles) card.Visible = priorVisibility[key];
+                    typeof(MainForm).GetMethod("ApplyTileVisibility",
+                        System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)?.Invoke(form, null);
                     reflow();
                     form.PerformLayout();
                     Application.DoEvents();
                 }
             }
             sb.AppendLine($"right_dashboard client={rightSplit.Width}x{rightSplit.Height} upper={rightSplit.Panel1.Height} log={rightSplit.Panel2.Height}");
-            var rightHost = rightSplit.Panel1.Controls.OfType<Panel>().FirstOrDefault();
-            var rightGrid = rightHost?.Controls.OfType<TableLayoutPanel>().FirstOrDefault();
-            if (rightGrid is not null)
+            // Each right tile must own a splitter so it can be resized on its own.
+            foreach (var key in new[] { "attention", "providers", "risk", "exit" })
             {
-                sb.AppendLine($"right_grid client={rightHost!.ClientSize.Width}x{rightHost.ClientSize.Height} scroll={(rightHost is ScrollableControl sc ? sc.DisplayRectangle.Height : -1)} grid={rightGrid.Width}x{rightGrid.Height} rows={rightGrid.RowCount} cols={rightGrid.ColumnCount}");
-                foreach (var key in new[] { "attention", "providers", "risk", "exit" })
-                {
-                    if (dashboardTiles.TryGetValue(key, out var card))
-                    {
-                        var cell = rightGrid.GetPositionFromControl(card);
-                        sb.AppendLine($"right_tile[{key}] visible={card.Visible} parent={card.Parent?.GetType().Name ?? "none"} cell={cell.Column},{cell.Row} bounds={card.Bounds}");
-                    }
-                }
-                var singleColumn = rightHost!.ClientSize.Width < 620;
-                var expectedColumns = singleColumn ? 1 : 2;
-                if (rightGrid.ColumnCount != expectedColumns)
+                if (!dashboardTiles.TryGetValue(key, out var card)) continue;
+                SplitContainer? owner = null;
+                for (Control? c = card.Parent; c is not null; c = c.Parent)
+                    if (c is SplitContainer sc) { owner = sc; break; }
+                if (owner is null)
                 {
                     problems++;
-                    sb.AppendLine($"RIGHT_GRID_COLUMNS: got {rightGrid.ColumnCount}, expected {expectedColumns} at width {rightHost.ClientSize.Width}");
+                    sb.AppendLine($"RIGHT_TILE_NO_SPLIT[{key}]: tile is not inside a SplitContainer, so it cannot be resized on its own");
+                    continue;
                 }
-                var expectedRow = 0;
-                foreach (var key in new[] { "attention", "providers", "risk", "exit" })
-                {
-                    if (!dashboardTiles.TryGetValue(key, out var card) || !card.Visible) continue;
-                    var position = rightGrid.GetPositionFromControl(card);
-                    var expectedColumn = singleColumn ? 0 : key is "attention" or "risk" ? 0 : 1;
-                    var wantedRow = key is "attention" or "providers" ? 0 : (dashboardTiles["attention"].Visible || dashboardTiles["providers"].Visible ? 1 : 0);
-                    if (singleColumn)
-                    {
-                        wantedRow = expectedRow++;
-                        expectedColumn = 0;
-                    }
-                    if (position.Column != expectedColumn || position.Row != wantedRow)
-                    {
-                        problems++;
-                        sb.AppendLine($"RIGHT_TILE_CELL[{key}]: got {position.Column},{position.Row}, expected {expectedColumn},{wantedRow}");
-                    }
-                }
-                if (!singleColumn && dashboardTiles["attention"].Visible && dashboardTiles["providers"].Visible &&
-                    Math.Abs(dashboardTiles["attention"].Height - dashboardTiles["providers"].Height) > 1)
-                {
-                    problems++;
-                    sb.AppendLine($"RIGHT_STATUS_HEIGHTS: attention={dashboardTiles["attention"].Height}px providers={dashboardTiles["providers"].Height}px");
-                }
-                if (!singleColumn && dashboardTiles["risk"].Visible && dashboardTiles["exit"].Visible &&
-                    Math.Abs(dashboardTiles["risk"].Height - dashboardTiles["exit"].Height) > 1)
-                {
-                    problems++;
-                    sb.AppendLine($"RIGHT_CONTENT_HEIGHTS: risk={dashboardTiles["risk"].Height}px exit={dashboardTiles["exit"].Height}px");
-                }
+                var span = owner.Orientation == Orientation.Vertical ? owner.Width : owner.Height;
+                sb.AppendLine($"right_tile[{key}] visible={card.Visible} parent={card.Parent?.GetType().Name ?? "none"} split={owner.Orientation} span={span} split_at={owner.SplitterDistance} bounds={card.Bounds}");
             }
         }
 
@@ -198,6 +177,8 @@ internal static class LayoutReport
                 var flags = new List<string>();
                 // framework scrollbars of a grid and empty flow panels are not defects
                 var hiddenMark = c.Visible ? "" : " [hidden]";
+                // A hidden tile is a layout choice: its geometry is stale and flagging it is noise.
+                if (!c.Visible) goto Emit;
                 if (c is ScrollBar) goto Emit;
                 if (c is FlowLayoutPanel { Controls.Count: 0 }) goto Emit;
                 // hidden tiles are a layout choice, not a defect
@@ -222,8 +203,9 @@ internal static class LayoutReport
                 if (c is SplitContainer mainSplit && ReferenceEquals(parent, form) &&
                     mainSplit.Orientation == Orientation.Vertical && mainSplit.Panel2.ClientSize.Width < 650)
                     flags.Add($"risk sidebar too narrow ({mainSplit.Panel2.ClientSize.Width}px < 650px)");
-                if (c is Widgets.RiskMeter && c.Height < 34)
-                    flags.Add($"risk text/bar row too short ({c.Height}px < 34px)");
+                // the risk tile is user-resizable: only a sliver row is a defect
+                if (c is Widgets.RiskMeter && c.Height < 18)
+                    flags.Add($"risk text/bar row too short ({c.Height}px < 18px)");
                 if (c is DataGridView g && g.Columns.Count > 0)
                 {
                     var total = g.Columns.Cast<DataGridViewColumn>().Where(col => col.Visible).Sum(col => col.Width);

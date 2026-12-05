@@ -100,6 +100,8 @@ public sealed class MainForm : Form
     private bool _botRunning;
     private readonly System.Windows.Forms.Timer _refreshTimer = new() { Interval = 8000 };
     private readonly List<Action> _restyle = new();
+    private readonly List<Action> _retranslate = new();
+    private readonly HashSet<string> _hiddenTiles = new(StringComparer.Ordinal);
 
     public MainForm()
     {
@@ -137,7 +139,7 @@ public sealed class MainForm : Form
         };
 
         _historyMode = _settings.GetStr("history-mode", "equity");
-        I18n.Lang = _settings.GetStr("lang", "ru");
+        I18n.Lang = _settings.GetStr("lang") ?? _settings.GetStr("language", "ru");
         Theme.Apply(_settings.GetStr("theme", "dark") == "light");
         _autoscroll.Text = I18n.T("autoScroll");
 
@@ -154,6 +156,12 @@ public sealed class MainForm : Form
         // re-add header controls now that buttons exist
         _headerRight.Controls.Clear();
         _headerRight.Controls.AddRange([_lastUpdated, _langBtn, _tilesBtn, _themeBtn, _notifications.Bell, _configBtn, _startStopBtn]);
+        _retranslate.Add(() =>
+        {
+            _tilesBtn.Text = "\u25A6 " + I18n.T("tilesBtn");
+            _configBtn.Text = I18n.T("configBtn");
+            _startStopBtn.Text = _botRunning ? I18n.T("stopBtn") : I18n.T("startBtn");
+        });
         _lastUpdated.SizeChanged += (_, _) => PositionHeaderRight();
         PositionHeaderRight();
 
@@ -194,6 +202,11 @@ public sealed class MainForm : Form
         _statusBadge.Set(I18n.T("statusStopped"), Theme.Text2, Theme.Bg3);
         _haltedBadge.Set(I18n.T("statusHalted"), Theme.Amber, Theme.Amber2);
         _haltedBadge.Visible = false;
+        _retranslate.Add(() =>
+        {
+            _haltedBadge.Set(I18n.T("statusHalted"), Theme.Amber, Theme.Amber2);
+            _autoscroll.Text = I18n.T("autoScroll");
+        });
 
         var leftFlow = new FlowLayoutPanel
         {
@@ -381,6 +394,7 @@ public sealed class MainForm : Form
         };
         var pnlCard = new Widgets.Card(I18n.T("cumulativePnl")) { Dock = DockStyle.Fill };
         RegisterTile("pnl", pnlCard);
+        _retranslate.Add(() => pnlCard.SetTitle(I18n.T("cumulativePnl")));
         _pnlChart.Dock = DockStyle.Fill;
         pnlCard.Body.Controls.Add(_pnlChart);
         _pnlSummary.Dock = DockStyle.Bottom;
@@ -389,6 +403,7 @@ public sealed class MainForm : Form
         chartsRow.Panel1.Controls.Add(pnlCard);
         var catCard = new Widgets.Card(I18n.T("exposureByCategory")) { Dock = DockStyle.Fill };
         RegisterTile("category", catCard);
+        _retranslate.Add(() => catCard.SetTitle(I18n.T("exposureByCategory")));
         _catChart.Dock = DockStyle.Fill;
         catCard.Body.Controls.Add(_catChart);
         _catSummary.Dock = DockStyle.Bottom;
@@ -419,6 +434,7 @@ public sealed class MainForm : Form
 
         var tradesCard = new Widgets.Card(I18n.T("tradeHistory")) { Dock = DockStyle.Fill };
         RegisterTile("trades", tradesCard);
+        _retranslate.Add(() => tradesCard.SetTitle(I18n.T("tradeHistory")));
         _tradesCount.Text = "0";
         tradesCard.Header.Controls.Add(_tradesCount);
         PositionHeaderRow(tradesCard, _tradesCount, new Panel { Width = 0, Height = 0, BackColor = Theme.Bg2 });
@@ -638,14 +654,26 @@ public sealed class MainForm : Form
         }
     }
 
+    /// <summary>Hides or shows one tile and re-flows. Keeps an explicit hidden set:
+    /// Control.Visible is EFFECTIVE visibility, so once a tile sits in a collapsed pane it
+    /// always reads false and could never be shown again.</summary>
+    internal void SetTileHidden(string key, bool hidden)
+    {
+        if (!_tiles.TryGetValue(key, out var card)) return;
+        if (hidden) _hiddenTiles.Add(key); else _hiddenTiles.Remove(key);
+        card.Visible = !hidden;
+        _rightDashboardReflow?.Invoke();
+    }
+
     /// <summary>Applies the saved tile visibility ("tiles-hidden" holds the hidden keys).</summary>
     private void ApplyTileVisibility()
     {
-        var hidden = new HashSet<string>(_settings.GetStringList("tiles-hidden"), StringComparer.Ordinal);
-        foreach (var (key, card) in _tiles) card.Visible = !hidden.Contains(key);
+        _hiddenTiles.Clear();
+        foreach (var key in _settings.GetStringList("tiles-hidden")) _hiddenTiles.Add(key);
+        foreach (var (key, card) in _tiles) card.Visible = !_hiddenTiles.Contains(key);
         foreach (var (key, card) in _tiles)
         {
-            var hiddenNow = hidden.Contains(key);
+            var hiddenNow = _hiddenTiles.Contains(key);
             Control? parent = card.Parent;
             if (parent is SplitterPanel panel && panel.Parent is SplitContainer split)
             {
@@ -673,7 +701,7 @@ public sealed class MainForm : Form
             pnlCard.Parent is SplitterPanel chartPanel && chartPanel.Parent is SplitContainer chartSplit &&
             chartSplit.Parent is SplitterPanel chartStackPanel && chartStackPanel.Parent is SplitContainer chartStack &&
             ReferenceEquals(chartStack.Panel1, chartStackPanel))
-            chartStack.Panel1Collapsed = !pnlCard.Visible && !categoryCard.Visible;
+            chartStack.Panel1Collapsed = _hiddenTiles.Contains("pnl") && _hiddenTiles.Contains("category");
 
         ReflowTileHosts();
         _rightDashboardReflow?.Invoke();
@@ -834,6 +862,11 @@ public sealed class MainForm : Form
             tabs.Controls.Add(tab);
         }
         card.Header.Controls.Add(tabs);
+        var tabButtons = tabs.Controls.OfType<Widgets.FlatButton>().ToList();
+        _retranslate.Add(() =>
+        {
+            for (var i = 0; i < modes.Length && i < tabButtons.Count; i++) tabButtons[i].Text = I18n.T(modes[i].Item2);
+        });
         void LayoutHistoryTabs()
         {
             var rightAligned = card.Header.Width - tabs.Width - Theme.PadM;
@@ -879,6 +912,12 @@ public sealed class MainForm : Form
             (I18n.T("colPrice"), typeof(double), 54), (I18n.T("colSize"), typeof(double), 54),
             (I18n.T("colKelly"), typeof(double), 48), (I18n.T("colExit"), typeof(string), 66),
         };
+        var tradesColKeys = new[] { "colTime", "colAction", "colSide", "colMarket", "colPrice", "colSize", "colKelly", "colExit" };
+        _retranslate.Add(() =>
+        {
+            for (var i = 0; i < tradesColKeys.Length && i < _tradesGrid.Columns.Count; i++)
+                _tradesGrid.Columns[i].HeaderText = I18n.T(tradesColKeys[i]);
+        });
         foreach (var (name, type, weight) in cols)
         {
             var col = _tradesGrid.Columns.Add(name, name);
@@ -910,19 +949,12 @@ public sealed class MainForm : Form
 
     private void BuildRightColumn(Control parentPanel)
     {
-        const int statusCardHeight = 120;
-        const int contentCardHeight = 294;
         const int minimumLogHeight = 135;
-        const int narrowStatusCardHeight = 118;
-        var cellGap = Theme.CardGap / 2;
-        var gridScroll = new Panel
-        {
-            Dock = DockStyle.Fill,
-            AutoScroll = true,
-            BackColor = Theme.Bg,
-            Padding = Padding.Empty,
-            Margin = Padding.Empty,
-        };
+        // Every tile sits in its own splitter so each one resizes on its own:
+        //   right      = [tiles | log]
+        //   tilesHost  = [status row | content row]
+        //   statusRow  = [attention | providers]
+        //   contentRow = [risk | exit]
         var right = new SplitContainer
         {
             Dock = DockStyle.Fill,
@@ -931,18 +963,13 @@ public sealed class MainForm : Form
             FixedPanel = FixedPanel.None,
             BackColor = Theme.Bg,
         };
-        var grid = new TableLayoutPanel
-        {
-            Location = Point.Empty,
-            ColumnCount = 2,
-            RowCount = 2,
-            BackColor = Theme.Bg,
-            Padding = new Padding(cellGap),
-            Margin = Padding.Empty,
-        };
+        var tilesHost = new SplitContainer { Dock = DockStyle.Fill, Orientation = Orientation.Horizontal, SplitterWidth = Theme.Splitter, FixedPanel = FixedPanel.None, BackColor = Theme.Bg };
+        var statusRow = new SplitContainer { Dock = DockStyle.Fill, Orientation = Orientation.Vertical, SplitterWidth = Theme.Splitter, FixedPanel = FixedPanel.None, BackColor = Theme.Bg };
+        var contentRow = new SplitContainer { Dock = DockStyle.Fill, Orientation = Orientation.Vertical, SplitterWidth = Theme.Splitter, FixedPanel = FixedPanel.None, BackColor = Theme.Bg };
 
         var attentionCard = new Widgets.Card(I18n.T("attentionTitle")) { Dock = DockStyle.Fill, Margin = new Padding(0, 0, Theme.CardGap, Theme.CardGap) };
         RegisterTile("attention", attentionCard);
+        _retranslate.Add(() => attentionCard.SetTitle(I18n.T("attentionTitle")));
         _attentionCount.Text = "0";
         attentionCard.Header.Controls.Add(_attentionCount);
         void LayoutAttentionCount()
@@ -959,129 +986,106 @@ public sealed class MainForm : Form
 
         var providersCard = new Widgets.Card(I18n.T("providerHealth")) { Dock = DockStyle.Fill, Margin = new Padding(Theme.CardGap, 0, 0, Theme.CardGap) };
         RegisterTile("providers", providersCard);
+        _retranslate.Add(() => providersCard.SetTitle(I18n.T("providerHealth")));
         providersCard.Body.Controls.Add(_providerList);
 
         var riskCard = new Widgets.Card(I18n.T("riskLimits")) { Dock = DockStyle.Fill, Margin = new Padding(0, 0, Theme.CardGap, 0) };
         RegisterTile("risk", riskCard);
+        _retranslate.Add(() => riskCard.SetTitle(I18n.T("riskLimits")));
         var riskGrid = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 6, BackColor = Theme.Bg2, Padding = Padding.Empty, Margin = Padding.Empty };
         for (var i = 0; i < 6; i++)
         {
-            var meter = new Widgets.RiskMeter { Dock = DockStyle.Fill, Height = 34, MinimumSize = new Size(0, 34), Margin = new Padding(Theme.PadS, 4, Theme.PadS, 4) };
+            // Percent rows: the risk tile is user-resizable, and fixed 42px rows escaped the card
+            // as soon as the user shrank it. Proportional rows always stay inside.
+            var meter = new Widgets.RiskMeter { Dock = DockStyle.Fill, MinimumSize = new Size(0, 18), Margin = new Padding(Theme.PadS, 2, Theme.PadS, 2) };
             _riskMeters.Add(meter);
-            riskGrid.RowStyles.Add(new RowStyle(SizeType.Absolute, 42));
+            riskGrid.RowStyles.Add(new RowStyle(SizeType.Percent, 100f / 6f));
             riskGrid.Controls.Add(meter, 0, i);
         }
         riskCard.Body.Controls.Add(riskGrid);
 
         var exitCard = new Widgets.Card(I18n.T("exitBreakdown")) { Dock = DockStyle.Fill, Margin = new Padding(Theme.CardGap, 0, 0, 0) };
         RegisterTile("exit", exitCard);
+        _retranslate.Add(() => exitCard.SetTitle(I18n.T("exitBreakdown")));
         _exitList.SizeChanged += (_, _) => FitListRows(_exitList);
         exitCard.Body.Controls.Add(_exitList);
+        statusRow.Panel1.Controls.Add(attentionCard);
+        statusRow.Panel2.Controls.Add(providersCard);
+        contentRow.Panel1.Controls.Add(riskCard);
+        contentRow.Panel2.Controls.Add(exitCard);
+        tilesHost.Panel1.Controls.Add(statusRow);
+        tilesHost.Panel2.Controls.Add(contentRow);
+
         var statusCards = new[] { (Key: "attention", Card: attentionCard), (Key: "providers", Card: providersCard) };
         var contentCards = new[] { (Key: "risk", Card: riskCard), (Key: "exit", Card: exitCard) };
-        bool TileVisible(string key, Widgets.Card card) => _tiles.TryGetValue(key, out var registered) && registered.Visible;
-        int lastSpan = 0;
-        int lastDistance = 0;
-        int RequiredGridHeight(int width)
-        {
-            var narrow = width < 620;
-            var visibleStatus = statusCards.Count(item => TileVisible(item.Key, item.Card));
-            var visibleContent = contentCards.Count(item => TileVisible(item.Key, item.Card));
-            var statusRows = narrow ? visibleStatus : visibleStatus > 0 ? 1 : 0;
-            var contentRows = narrow ? visibleContent : (visibleContent + 1) / 2;
-            return (statusRows * (narrow ? narrowStatusCardHeight : statusCardHeight)) + (contentRows * contentCardHeight) +
-                   ((statusRows + contentRows + 1) * Theme.CardGap);
-        }
-        void ReflowRightDashboard()
-        {
-            if (gridScroll.ClientSize.Width <= 0) return;
-            var narrow = gridScroll.ClientSize.Width < 620;
-            var statuses = statusCards.Where(item => TileVisible(item.Key, item.Card)).ToList();
-            var contents = contentCards.Where(item => TileVisible(item.Key, item.Card)).ToList();
-            var columns = narrow ? 1 : 2;
-            var planned = new List<(Widgets.Card Card, int Column, int Row, int Span, int Height)>();
-            var rowCount = 1;
-            if (narrow)
-            {
-                var r = 0;
-                foreach (var item in statuses)
-                    planned.Add((item.Card, 0, r++, 1, narrowStatusCardHeight + Theme.CardGap));
-                foreach (var item in contents)
-                    planned.Add((item.Card, 0, r++, 1, contentCardHeight + Theme.CardGap));
-                rowCount = Math.Max(1, r);
-            }
-            else
-            {
-                for (var column = 0; column < statuses.Count; column++)
-                    planned.Add((statuses[column].Card, column, 0, 1, statusCardHeight + Theme.CardGap));
-                var contentRowIndex = statuses.Count > 0 ? 1 : 0;
-                for (var column = 0; column < contents.Count; column++)
-                    planned.Add((contents[column].Card, column, contentRowIndex, 1, contentCardHeight + Theme.CardGap));
-                rowCount = Math.Max(1, contents.Count > 0 ? contentRowIndex + 1 : (statuses.Count > 0 ? 1 : 1));
-            }
+        bool TileVisible(string key, Widgets.Card card) => !_hiddenTiles.Contains(key);
 
-            grid.SuspendLayout();
-            grid.Controls.Clear();
-            grid.ColumnCount = columns;
-            grid.RowCount = rowCount;
-            grid.ColumnStyles.Clear();
-            grid.RowStyles.Clear();
-            for (var column = 0; column < columns; column++)
-                grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f / columns));
-            for (var index = 0; index < rowCount; index++)
-                grid.RowStyles.Add(new RowStyle(SizeType.Absolute,
-                    planned.Where(item => item.Row == index).Select(item => item.Height).DefaultIfEmpty(contentCardHeight).Max()));
-            foreach (var item in planned)
-            {
-                item.Card.Margin = new Padding(cellGap);
-                grid.Controls.Add(item.Card, item.Column, item.Row);
-                if (item.Span > 1) grid.SetColumnSpan(item.Card, item.Span);
-            }
-            grid.Width = gridScroll.ClientSize.Width;
-            grid.Height = RequiredGridHeight(gridScroll.ClientSize.Width);
-            grid.ResumeLayout(true);
-            gridScroll.AutoScrollMinSize = new Size(0, grid.Height);
-            right.Panel1Collapsed = planned.Count == 0;
-            var span = right.Height;
-            if (span >= minimumLogHeight + right.SplitterWidth + 80 && !_draggingSplitter)
-            {
-                var upperMin = Math.Min(grid.Height, span - minimumLogHeight - right.SplitterWidth);
-                var distance = Math.Clamp(right.SplitterDistance, Math.Max(80, upperMin),
-                    span - minimumLogHeight - right.SplitterWidth);
-                if (distance != right.SplitterDistance) right.SplitterDistance = distance;
-            }
-        }
-        _rightDashboardReflow = ReflowRightDashboard;
-        right.Panel1.Controls.Add(gridScroll);
-        gridScroll.Controls.Add(grid);
-        gridScroll.SizeChanged += (_, _) => ReflowRightDashboard();
-        right.SizeChanged += (_, _) => ReflowRightDashboard();
-        ReflowRightDashboard();
+        static int Axis(SplitContainer split) =>
+            split.Orientation == Orientation.Vertical ? split.Width : split.Height;
 
-        right.SplitterMoving += (_, e) =>
+        // a hidden tile hands its space to its sibling instead of leaving a hole
+        void ApplyCollapse()
         {
-            _draggingSplitter = true;
-            var span = right.Height;
-            if (span < minimumLogHeight + right.SplitterWidth + 80) return;
-            var minUpper = Math.Min(RequiredGridHeight(gridScroll.ClientSize.Width), span - minimumLogHeight - right.SplitterWidth);
-            e.SplitY = Math.Clamp(e.SplitY, Math.Max(80, minUpper), span - minimumLogHeight - right.SplitterWidth);
-        };
-        right.SizeChanged += (_, _) =>
-        {
-            ReflowRightDashboard();
-            var span = right.Height;
-            if (lastSpan > 0 && span > 0 && !_draggingSplitter)
+            var statusVisible = statusCards.Count(item => TileVisible(item.Key, item.Card));
+            var contentVisible = contentCards.Count(item => TileVisible(item.Key, item.Card));
+            tilesHost.Panel1Collapsed = statusVisible == 0;
+            tilesHost.Panel2Collapsed = contentVisible == 0;
+            if (statusVisible > 0)
             {
-                var target = (int)Math.Round(span * (lastDistance / (double)lastSpan));
-                var upperMin = Math.Min(RequiredGridHeight(gridScroll.ClientSize.Width), span - minimumLogHeight - right.SplitterWidth);
-                target = Math.Clamp(target, Math.Max(80, upperMin), span - minimumLogHeight - right.SplitterWidth);
-                if (right.SplitterDistance != target) right.SplitterDistance = target;
+                statusRow.Panel1Collapsed = !TileVisible("attention", attentionCard);
+                statusRow.Panel2Collapsed = !TileVisible("providers", providersCard);
             }
-            lastSpan = span;
-            lastDistance = right.SplitterDistance;
-        };
+            if (contentVisible > 0)
+            {
+                contentRow.Panel1Collapsed = !TileVisible("risk", riskCard);
+                contentRow.Panel2Collapsed = !TileVisible("exit", exitCard);
+            }
+            right.Panel1Collapsed = statusVisible == 0 && contentVisible == 0;
+        }
+
+        void ClampSplit(SplitContainer split, int head, int tail)
+        {
+            var span = Axis(split);
+            if (span < head + tail + split.SplitterWidth) return;
+            var clamped = Math.Clamp(split.SplitterDistance, head, span - tail - split.SplitterWidth);
+            if (clamped != split.SplitterDistance) split.SplitterDistance = clamped;
+        }
+
+        void ReflowRight()
+        {
+            ApplyCollapse();
+            if (_draggingSplitter) return;
+            if (!tilesHost.Panel1Collapsed && !tilesHost.Panel2Collapsed) ClampSplit(tilesHost, 90, 120);
+            if (!statusRow.Panel1Collapsed && !statusRow.Panel2Collapsed) ClampSplit(statusRow, 140, 140);
+            if (!contentRow.Panel1Collapsed && !contentRow.Panel2Collapsed) ClampSplit(contentRow, 140, 140);
+            if (!right.Panel1Collapsed && !right.Panel2Collapsed) ClampSplit(right, 90, minimumLogHeight);
+        }
+        _rightDashboardReflow = ReflowRight;
+
+        void WireSplit(string key, SplitContainer split)
+        {
+            split.SplitterMoving += (_, _) => _draggingSplitter = true;
+            split.SplitterMoved += (_, _) =>
+            {
+                _draggingSplitter = false;
+                var span = Axis(split);
+                if (span > 0)
+                {
+                    _settings.Set(key, JsonSerializer.SerializeToNode(Math.Round(split.SplitterDistance / (double)span, 4)));
+                    _settings.Save();
+                }
+                if (span > 0) _splitSpans[split] = (span, split.SplitterDistance);
+            };
+        }
+        WireSplit("panel-upper-frac", right);
+        WireSplit("panel-statuscontent-frac", tilesHost);
+        WireSplit("panel-status-frac", statusRow);
+        WireSplit("panel-content-frac", contentRow);
+        right.SizeChanged += (_, _) => ReflowRight();
+        ReflowRight();
         var logCard = new Widgets.Card(I18n.T("liveLog")) { Dock = DockStyle.Fill };
         RegisterTile("log", logCard);
+        _retranslate.Add(() => logCard.SetTitle(I18n.T("liveLog")));
         var logControls = new FlowLayoutPanel
         {
             // right-to-left flow hugs the right edge and wraps instead of
@@ -1102,6 +1106,12 @@ public sealed class MainForm : Form
         var logBtns = logControls.Controls.OfType<Widgets.FlatButton>().ToList();
         var fullTexts = logBtns.Select(b => b.Text).ToList();
         var icons = new[] { "✕", "⎘", "⬇", "📂" };
+        var logBtnKeys = new[] { "clearBtn", "copyBtn", "exportBtn", "folderBtn" };
+        _retranslate.Add(() =>
+        {
+            for (var i = 0; i < logBtnKeys.Length && i < fullTexts.Count; i++) fullTexts[i] = I18n.T(logBtnKeys[i]);
+            LayoutLogControls();
+        });
         void LayoutLogControls()
         {
             // measure the title text directly — Dock=Left AutoSize width lags
@@ -1139,35 +1149,34 @@ public sealed class MainForm : Form
         logCard.Body.Controls.Add(_logBox);
         right.Panel2.Controls.Add(logCard);
 
+        right.Panel1.Controls.Add(tilesHost);
         parentPanel.Controls.Add(right);
 
-        right.SplitterMoved += (_, _) =>
-        {
-            _draggingSplitter = false;
-            var span = right.Height;
-            if (span <= 0) return;
-            _settings.Set("panel-upper-frac", JsonSerializer.SerializeToNode(Math.Round(right.SplitterDistance / (double)span, 4)));
-            _settings.Save();
-            lastSpan = span;
-            lastDistance = right.SplitterDistance;
-        };
+        // Restore once, after ApplyTileVisibility() has collapsed the hidden tiles (Load order),
+        // then let the shared resize pass scale the rest.
         Load += (_, _) =>
         {
-            var saved = _settings.GetDouble("panel-upper-frac", 0.58);
-            var span = right.Height;
-            if (span < minimumLogHeight + right.SplitterWidth + 80) return;
-            var upperMin = Math.Min(RequiredGridHeight(gridScroll.ClientSize.Width),
-                span - minimumLogHeight - right.SplitterWidth);
-            right.SplitterDistance = Math.Clamp((int)Math.Round(span * saved),
-                Math.Max(80, upperMin), span - minimumLogHeight - right.SplitterWidth);
-            lastSpan = span;
-            lastDistance = right.SplitterDistance;
+            void Restore(string key, SplitContainer split, double def, int head, int tail)
+            {
+                if (split.Panel1Collapsed || split.Panel2Collapsed) return;
+                var span = Axis(split);
+                if (span < head + tail + split.SplitterWidth) return;
+                var frac = _settings.GetDouble(key, def);
+                split.SplitterDistance = Math.Clamp((int)Math.Round(span * frac), head, span - tail - split.SplitterWidth);
+                _splitSpans[split] = (span, split.SplitterDistance);
+            }
+            ReflowRight();
+            Restore("panel-statuscontent-frac", tilesHost, 0.42, 90, 120);
+            Restore("panel-status-frac", statusRow, 0.5, 140, 140);
+            Restore("panel-content-frac", contentRow, 0.5, 140, 140);
+            Restore("panel-upper-frac", right, 0.58, 90, minimumLogHeight);
         };
     }
 
     private Control BuildPositionsCard()
     {
         var card = new Widgets.Card(I18n.T("openPositions")) { Dock = DockStyle.Fill };
+        _retranslate.Add(() => card.SetTitle(I18n.T("openPositions")));
         _positionsCount.Text = "0";
         card.Header.Controls.Add(_positionsCount);
         card.Header.Controls.Add(_catFilters);
@@ -1184,6 +1193,12 @@ public sealed class MainForm : Form
             (I18n.T("colPnlUsd"), typeof(double), 64), (I18n.T("colPnlPct"), typeof(double), 58),
             (I18n.T("colEdge"), typeof(double), 54),
         };
+        var posColKeys = new[] { "colMarket", "colSide", "colEntry", "colCurrent", "colShares", "colValue", "colPnlUsd", "colPnlPct", "colEdge" };
+        _retranslate.Add(() =>
+        {
+            for (var i = 0; i < posColKeys.Length && i < _positionsGrid.Columns.Count; i++)
+                _positionsGrid.Columns[i].HeaderText = I18n.T(posColKeys[i]);
+        });
         foreach (var (name, type, width) in cols)
         {
             var idx = _positionsGrid.Columns.Add(name, name);
@@ -2344,13 +2359,16 @@ public sealed class MainForm : Form
     private void ToggleLanguage()
     {
         I18n.Lang = I18n.Lang == "ru" ? "en" : "ru";
+        // Write BOTH keys: the native UI reads "lang", the Electron UI reads "language".
+        // Writing only "lang" left the two dashboards disagreeing about the language.
         _settings.Set("lang", JsonSerializer.SerializeToNode(I18n.Lang));
+        _settings.Set("language", JsonSerializer.SerializeToNode(I18n.Lang));
         _settings.Save();
-        // Card titles, grid headers, tabs and toolbar buttons are created once at startup and
-        // never re-read I18n, so a partial refresh left most of the UI in the old language.
-        // A restart re-creates every label; the bot runs in its own process and is unaffected.
-        Application.Restart();
-        Environment.Exit(0);
+        _langBtn.Text = I18n.Lang == "ru" ? "EN" : "RU";
+        // Re-translate in place. Application.Restart() is unreliable when the dashboard was
+        // spawned as a scheduled task / dashboard child, and it takes the bot child with it.
+        foreach (var action in _retranslate) action();
+        RefreshAll();
     }
 
     private void ToggleTheme()
