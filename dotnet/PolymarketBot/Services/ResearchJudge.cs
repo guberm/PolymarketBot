@@ -99,9 +99,18 @@ public sealed class ResearchJudge
     private static string BuildJudgePrompt(
         MarketInfo market, double marketPrice, double fairEstimate, string side, List<NewsItem> news)
     {
+        // The judge gets the price and the fair value on the SAME scale as the trade.
+        // Passing the side price (0.15 for a NO entry) next to the YES fair (61.7%)
+        // made the judge compare 0.15 with 0.617 and reason about a market that
+        // does not exist (Clancy: "fair 10.3% versus the 67.7% market price").
+        var sideFair = side == "YES" ? fairEstimate : 1.0 - fairEstimate;
+        var yesPrice = market.OutcomeYesPrice;
+        var noPrice = market.OutcomeNoPrice;
         var sb = new StringBuilder();
         sb.AppendLine($"Market question: {market.Question}");
-        sb.AppendLine($"Our proposed trade: BUY {side} at market price {marketPrice:P1} (our ensemble fair estimate: {fairEstimate:P1})");
+        sb.AppendLine($"Market prices: YES {yesPrice:P1} / NO {noPrice:P1}");
+        sb.AppendLine($"Our fair probabilities: YES {fairEstimate:P1} / NO {1.0 - fairEstimate:P1}");
+        sb.AppendLine($"Our proposed trade: BUY {side} at {marketPrice:P1} (our ensemble fair for {side}: {sideFair:P1})");
         sb.AppendLine($"Today (UTC): {DateTime.UtcNow:yyyy-MM-dd}");
         sb.AppendLine("Recent news headlines:");
         for (var i = 0; i < news.Count; i++)
@@ -109,7 +118,9 @@ public sealed class ResearchJudge
         sb.AppendLine();
         sb.AppendLine("Instructions:");
         sb.AppendLine("- Base the verdict ONLY on the news items above. No outside knowledge.");
-        sb.AppendLine("- If the news shows the event already happened or the market is clearly stale, verdict = DENY (buying into it is a loss).");
+        sb.AppendLine("- Compare news against the side we are BUYING: DENY when the news contradicts it.");
+        sb.AppendLine("- If the news shows the event already happened, the YES side is already true,");
+        sb.AppendLine("  so buying NO is a loss: verdict = DENY.");
         sb.AppendLine("- If the news supports our trade direction, verdict = CONFIRM.");
         sb.AppendLine("- If the news is silent or ambiguous on the question, verdict = UNCLEAR.");
         sb.AppendLine("- \"already held\" and duplicate coverage count as silence.");

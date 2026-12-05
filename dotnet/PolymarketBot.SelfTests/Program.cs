@@ -867,6 +867,24 @@ Directory.Delete(breakerDir, true);
     var badverdict = ResearchJudge.ParseVerdict("{\"verdict\":\"MAYBE\",\"confidence\":2.0,\"reason\":\"x\"}", 2);
     if (badverdict.Verdict != "UNCLEAR" || Math.Abs(badverdict.Confidence - 1.0) > 1e-9)
         throw new Exception("ResearchJudge invalid-verdict clamping failed");
+
+    // The judge must read the side price and the side fair on the same scale: a NO
+    // entry at 0.17 next to a YES fair of 61.7% let it reason about a 15% YES market
+    // and call a NO buy "supporting" numbers it had never been given.
+    var judgeMarket = new MarketInfo
+    {
+        ConditionId = "judge", Question = "judge?", Slug = "judge",
+        TokenIdYes = "y", TokenIdNo = "n", OutcomeYesPrice = .15, OutcomeNoPrice = .85,
+    };
+    var judgePrompt = (string)typeof(ResearchJudge)
+        .GetMethod("BuildJudgePrompt", BindingFlags.NonPublic | BindingFlags.Static)!
+        .Invoke(null, [judgeMarket, .17, .6167, "NO", new List<NewsItem>()])!;
+    if (!judgePrompt.Contains($"fair for NO: {(1 - .6167):P1}") ||
+        !judgePrompt.Contains("Market prices: YES") ||
+        !judgePrompt.Contains("Our fair probabilities: YES"))
+        throw new Exception("ResearchJudge prompt mixes the NO price with the YES fair");
+    if (!judgePrompt.Contains("buying NO is a loss"))
+        throw new Exception("ResearchJudge prompt does not explain a resolved YES against a NO buy");
 }
 
 Console.WriteLine("Self-tests passed");
