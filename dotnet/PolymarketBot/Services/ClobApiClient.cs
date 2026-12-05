@@ -179,6 +179,23 @@ public sealed class ClobApiClient
     /// </summary>
     public record OrderResult(string OrderId, double ActualCostUsd, double ActualShares, bool IsMatched = false);
 
+    /// <summary>
+    /// Cap the token amount so the USDC the CLOB will actually take (maker) stays
+    /// inside the money we have. The price is rounded up to the tick and the token
+    /// count is rounded to 2dp, so a size that passed "size ≤ bankroll" can still
+    /// cost more: cycle 17 sent $1.911-1.980 orders against a $1.896 exchange
+    /// balance and every one was rejected with "not enough balance / allowance".
+    /// </summary>
+    public static long ClampTakerToCash(
+        long takerMicro, long priceInTicks, long ticksPerUnit, double amountUsd)
+    {
+        if (priceInTicks <= 0 || ticksPerUnit <= 0) return takerMicro;
+        long capMicro = (long)Math.Floor(Math.Max(0, amountUsd) * 1_000_000.0);
+        long maxTaker = capMicro * ticksPerUnit / priceInTicks;
+        maxTaker = maxTaker / 10_000 * 10_000; // CLOB takes token counts at 2dp
+        return Math.Min(takerMicro, maxTaker);
+    }
+
     public async Task<OrderResult?> PostMarketBuyOrderAsync(
         string tokenId, double amountUsd, double price, CancellationToken ct)
     {
@@ -218,7 +235,15 @@ public sealed class ClobApiClient
         long takerAmount = (long)Math.Round(rawTaker * 1_000_000);
         long ticksPerUnit = (long)Math.Round(1.0 / tickSizeD);
         long priceInTicks = (long)Math.Round(roundedPrice / tickSizeD);
+        takerAmount = ClampTakerToCash(takerAmount, priceInTicks, ticksPerUnit, amountUsd);
         long makerAmount = takerAmount * priceInTicks / ticksPerUnit;
+        if (takerAmount < 5_000_000)
+        {
+            _log.LogWarning(
+                "Order size ${Amount:F4} at price {Price} cannot afford the CLOB minimum of 5 tokens",
+                amountUsd, roundedPrice);
+            return null;
+        }
 
         if (makerAmount <= 0 || takerAmount <= 0)
         {

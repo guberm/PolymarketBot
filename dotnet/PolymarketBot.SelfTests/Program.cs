@@ -868,6 +868,29 @@ Directory.Delete(breakerDir, true);
     if (badverdict.Verdict != "UNCLEAR" || Math.Abs(badverdict.Confidence - 1.0) > 1e-9)
         throw new Exception("ResearchJudge invalid-verdict clamping failed");
 
+    // A "not enough balance / allowance" rejection carries the exchange's own balance:
+    // cycle 17 sized four $1.91-1.98 orders against $1.896 and every one was rejected.
+    var rejection = new ClobOrderRejectedException(System.Net.HttpStatusCode.BadRequest,
+        "{\"error\":\"not enough balance / allowance: the balance is not enough -\\u003e " +
+        "balance: 1896223, order amount: 1911280\"}");
+    if (rejection.ExchangeBalanceUsd is not { } exchangeBalance ||
+        Math.Abs(exchangeBalance - 1.896223) > 1e-9)
+        throw new Exception($"CLOB rejection must expose the exchange balance, got {rejection.ExchangeBalanceUsd}");
+    var noBalanceRejection = new ClobOrderRejectedException(System.Net.HttpStatusCode.BadRequest,
+        "{\"error\":\"something else entirely\"}");
+    if (noBalanceRejection.ExchangeBalanceUsd is not null)
+        throw new Exception("CLOB rejection without a balance must not invent one");
+
+    // The price rounds up to the tick, so the token count must be capped to the
+    // cash: 5.02 tokens at 0.378 costs $1.8976 against a $1.8963 balance.
+    var cappedTaker = ClobApiClient.ClampTakerToCash(5_020_000, 378, 1000, 1.8963);
+    if (cappedTaker != 5_010_000)
+        throw new Exception($"ClampTakerToCash must cap 5.02 tokens to 5.01, got {cappedTaker}");
+    if (cappedTaker * 378 / 1000 > 1_896_300)
+        throw new Exception("Clamped order still costs more than the balance");
+    if (ClobApiClient.ClampTakerToCash(3_000_000, 378, 1000, 1.8963) != 3_000_000)
+        throw new Exception("ClampTakerToCash must not enlarge an affordable order");
+
     // The judge must read the side price and the side fair on the same scale: a NO
     // entry at 0.17 next to a YES fair of 61.7% let it reason about a 15% YES market
     // and call a NO buy "supporting" numbers it had never been given.

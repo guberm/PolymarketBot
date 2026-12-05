@@ -70,6 +70,22 @@ public sealed class LiveTrader : ITrader
         SaveBreakerState();
     }
 
+    /// <summary>
+    /// A "not enough balance / allowance" rejection means the bot sized the order from
+    /// a bankroll above the exchange's free balance: cycle 17 tried four $1.91-1.98
+    /// orders against $1.896 and each was rejected. The exchange reports its own
+    /// balance in the rejection; adopt it so the rest of this cycle cannot repeat
+    /// the same overspend (positions opened earlier are unaffected).
+    /// </summary>
+    private void AdoptExchangeBalance(Portfolio portfolio, ClobOrderRejectedException ex, string kind)
+    {
+        if (ex.ExchangeBalanceUsd is not { } balance || balance >= portfolio.Bankroll) return;
+        _log.LogWarning(
+            "CLOB rejected {Kind} for insufficient balance: adopting exchange balance ${Old:F2} -> ${New:F2}",
+            kind, portfolio.Bankroll, balance);
+        portfolio.SyncBalance(balance);
+    }
+
     private void NoteUnknownOutcome()
     {
         _unknownPostStreak++;
@@ -395,6 +411,7 @@ public sealed class LiveTrader : ITrader
         catch (ClobOrderRejectedException ex)
         {
             TradingSafety.HandleDefinitiveRejection(_journal, intentId, ex);
+            AdoptExchangeBalance(portfolio, ex, "BUY");
             _log.LogError("CLOB rejected BUY: {Error}", ex.Message);
             return null;
         }
@@ -593,6 +610,7 @@ public sealed class LiveTrader : ITrader
         catch (ClobOrderRejectedException ex)
         {
             TradingSafety.HandleDefinitiveRejection(_journal, buyIntentId, ex);
+            AdoptExchangeBalance(portfolio, ex, "TOPUP BUY");
             _log.LogError("CLOB rejected TOPUP BUY: {Error}", ex.Message);
             return null;
         }
