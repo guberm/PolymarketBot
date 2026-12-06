@@ -898,6 +898,20 @@ Directory.Delete(breakerDir, true);
     if (Portfolio.FloorToCents(1.489223) > 1.489223)
         throw new Exception("FloorToCents must never exceed its input");
 
+    // Fee-enabled markets also reject when the cash does not cover the taker fee:
+    // "balance: 4861373, order amount: 4860000, fee estimate: 29160" (Variational,
+    // cycle 2). The fee rate is learned from that rejection and reserved in sizes.
+    var feeBody = "{\"error\":\"not enough balance / allowance: the balance is not enough " +
+                  "to cover the fee estimate -\\u003e balance: 4861373, order amount: 4860000, " +
+                  "fee estimate: 29160, required total: 4889160\"}";
+    var feeRate = ClobApiClient.ParseFeeRate(feeBody);
+    if (Math.Abs(feeRate - 0.006) > 1e-9)
+        throw new Exception($"ParseFeeRate should read 29160/4860000 = 0.006, got {feeRate}");
+    if (ClobApiClient.ParseFeeRate("{\"error\":\"something else\"}") != 0)
+        throw new Exception("ParseFeeRate must return 0 when no fee estimate is reported");
+    if (Math.Abs((4.861373 / (1.0 + feeRate)) - 4.832) > 0.0005)
+        throw new Exception("A fee-aware size must leave room for the 0.6% taker fee");
+
     // The judge must read the side price and the side fair on the same scale: a NO
     // entry at 0.17 next to a YES fair of 61.7% let it reason about a 15% YES market
     // and call a NO buy "supporting" numbers it had never been given.

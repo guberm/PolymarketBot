@@ -77,6 +77,9 @@ public sealed class ClobApiClient
     public string ApiKey => _apiKey;
     public bool IsInitialized => !string.IsNullOrEmpty(_apiKey);
 
+    // Where the learned taker fee is remembered across restarts
+    private readonly string _feeFile = "";
+
     public ClobApiClient(BotConfig config, HttpClient http, ILogger log)
     {
         _host = config.ClobHost;
@@ -92,6 +95,17 @@ public sealed class ClobApiClient
             : config.PolymarketFunderAddress;
 
         _authDomainSep = ComputeAuthDomainSeparator(_chainId);
+
+        // Remember the learned taker fee across restarts: a fee-enabled market rejects
+        // one order per process otherwise.
+        _feeFile = Path.Combine(config.DataDir, "fee-rate.json");
+        try
+        {
+            if (File.Exists(_feeFile))
+                FeeRate = JsonDocument.Parse(File.ReadAllText(_feeFile))
+                    .RootElement.GetProperty("feeRate").GetDouble();
+        }
+        catch (Exception ex) { _log.LogDebug("Stored fee rate not loaded: {Err}", ex.Message); }
         _exchangeAddress = ResolveV2ExchangeAddress(config.ExchangeAddress, false);
         _negRiskExchangeAddress = ResolveV2ExchangeAddress(config.NegRiskExchangeAddress, true);
         _exchangeDomainSep = ComputeExchangeDomainSeparator(_chainId, _exchangeAddress);
@@ -180,6 +194,26 @@ public sealed class ClobApiClient
     public record OrderResult(string OrderId, double ActualCostUsd, double ActualShares, bool IsMatched = false);
 
     /// <summary>
+    /// Fee the exchange takes on top of a BUY, as a fraction of the order amount.
+    /// Fee-enabled markets now check "not enough balance / allowance: the balance is
+    /// not enough to cover the fee estimate -> balance: 4861373, order amount:
+    /// 4860000, fee estimate: 29160", so a size equal to the cash is still rejected.
+    /// Learned from the rejection and used to leave room in later sizes.
+    /// </summary>
+    public static double FeeRate { get; private set; }
+
+    public static double ParseFeeRate(string body)
+    {
+        var fee = System.Text.RegularExpressions.Regex.Match(body, @"fee estimate:\s*(\d{1,15})");
+        var amount = System.Text.RegularExpressions.Regex.Match(body, @"order amount:\s*(\d{1,15})");
+        if (!fee.Success || !amount.Success) return 0;
+        return long.TryParse(fee.Groups[1].Value, out var feeMicro) &&
+               long.TryParse(amount.Groups[1].Value, out var amountMicro) && amountMicro > 0
+            ? (double)feeMicro / amountMicro
+            : 0;
+    }
+
+    /// <summary>
     /// Cap the token amount so the USDC the CLOB will actually take (maker) stays
     /// inside the money we have. The price is rounded up to the tick and the token
     /// count is rounded to 2dp, so a size that passed "size ≤ bankroll" can still
@@ -235,7 +269,8 @@ public sealed class ClobApiClient
         long takerAmount = (long)Math.Round(rawTaker * 1_000_000);
         long ticksPerUnit = (long)Math.Round(1.0 / tickSizeD);
         long priceInTicks = (long)Math.Round(roundedPrice / tickSizeD);
-        takerAmount = ClampTakerToCash(takerAmount, priceInTicks, ticksPerUnit, amountUsd);
+        takerAmount = ClampTakerToCash(takerAmount, priceInTicks, ticksPerUnit,
+            amountUsd / (1.0 + FeeRate));
         long makerAmount = takerAmount * priceInTicks / ticksPerUnit;
         if (takerAmount < 5_000_000)
         {
@@ -317,6 +352,14 @@ public sealed class ClobApiClient
         if (!resp.IsSuccessStatusCode)
         {
             _log.LogError("CLOB order failed: {Status} {Body}", resp.StatusCode, respText);
+            var learnedFee = ParseFeeRate(respText);
+            if (learnedFee > FeeRate)
+            {
+                FeeRate = learnedFee;
+                try { File.WriteAllText(_feeFile, $"{{\"feeRate\":{FeeRate.ToString(CultureInfo.InvariantCulture)}}}"); }
+                catch (Exception ex) { _log.LogDebug("Fee rate not saved: {Err}", ex.Message); }
+                _log.LogWarning("Learned the exchange taker fee: {Rate:P2} of the order amount", FeeRate);
+            }
             throw new ClobOrderRejectedException(resp.StatusCode, respText[..Math.Min(respText.Length, 500)]);
         }
 

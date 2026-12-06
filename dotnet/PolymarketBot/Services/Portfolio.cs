@@ -190,6 +190,10 @@ public sealed class Portfolio
         var sizeUsd = kelly * portfolioVal;
         sizeUsd = Math.Min(sizeUsd, portfolioVal * maxPositionPct);
         sizeUsd = Math.Min(sizeUsd, Bankroll); // never exceed available cash
+        // Fee-enabled markets also charge a taker fee on top (0.6% on the Variational
+        // order: "order amount: 4860000, fee estimate: 29160"), so a size equal to the
+        // cash is still rejected. Leave room for the fee once it is learned.
+        sizeUsd = Math.Min(sizeUsd, Bankroll / (1.0 + ClobApiClient.FeeRate));
         if (sizeCapUsd.HasValue) sizeUsd = Math.Min(sizeUsd, sizeCapUsd.Value);
 
         if (sizeUsd < _config.MinTradeUsd) return null;
