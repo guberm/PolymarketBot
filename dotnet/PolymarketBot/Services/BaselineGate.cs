@@ -59,6 +59,7 @@ public sealed class BaselineGate
             {
                 Blocked = false;
                 Reason = $"only {count} closed trades in {_windowDays:F0}d (need {_minTrips})";
+                _log.LogInformation("Baseline gate: {Reason}", Reason);
                 return;
             }
 

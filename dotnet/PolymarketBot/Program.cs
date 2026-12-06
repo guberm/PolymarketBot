@@ -1479,5 +1479,5 @@ internal static class Banner
 
 internal static class AppVersion
 {
-    public const string BotVersion = "1.11.0";
+    public const string BotVersion = "1.11.1";
 }
