@@ -891,6 +891,13 @@ Directory.Delete(breakerDir, true);
     if (ClobApiClient.ClampTakerToCash(3_000_000, 378, 1000, 1.8963) != 3_000_000)
         throw new Exception("ClampTakerToCash must not enlarge an affordable order");
 
+    // Order sizes must floor to cents: cycle 79's "balance: 1489223, order amount:
+    // 1489400" came from Math.Round(1.489223, 2) = 1.49, which the CLOB rejected.
+    if (Math.Abs(Portfolio.FloorToCents(1.489223) - 1.48) > 1e-9)
+        throw new Exception($"FloorToCents(1.489223) should be 1.48, got {Portfolio.FloorToCents(1.489223)}");
+    if (Portfolio.FloorToCents(1.489223) > 1.489223)
+        throw new Exception("FloorToCents must never exceed its input");
+
     // The judge must read the side price and the side fair on the same scale: a NO
     // entry at 0.17 next to a YES fair of 61.7% let it reason about a 15% YES market
     // and call a NO buy "supporting" numbers it had never been given.

@@ -148,6 +148,13 @@ public sealed class Portfolio
             executionPrice, limitPrice, quoteAgeSeconds, signal.PositionSizeUsd);
     }
 
+    /// <summary>
+    /// Floor a USD amount to cents. Order sizes must never round UP: the CLOB
+    /// compares its own balance with the order amount, so 1.489223 rounded to 1.49
+    /// produced a rejected order ("balance: 1489223, order amount: 1489400").
+    /// </summary>
+    public static double FloorToCents(double value) => Math.Floor(value * 100.0) / 100.0;
+
     private Signal? BuildSignal(
         MarketInfo market,
         Estimate estimate,
@@ -232,7 +239,11 @@ public sealed class Portfolio
             MarketPrice = marketPrice,
             ExecutionPrice = executionPrice,
             KellyFraction = kelly,
-            PositionSizeUsd = Math.Round(sizeUsd, 2),
+            // Never round the order up past the cash: Math.Round(1.489223, 2) = 1.49
+            // and the CLOB rejected the $1.4894 order against a $1.489223 balance
+            // (cycle 79, "not enough balance / allowance"). Floor to cents and keep
+            // it inside the bankroll.
+            PositionSizeUsd = Math.Min(FloorToCents(sizeUsd), Bankroll),
             ExpectedValue = Math.Round(sizeUsd * edge, 4),
             LimitPrice = limitPrice,
             QuoteAgeSeconds = quoteAgeSeconds,
