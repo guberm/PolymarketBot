@@ -7,6 +7,7 @@ public sealed class Portfolio
 {
     private readonly BotConfig _config;
     private readonly ILogger<Portfolio> _log;
+    private bool _feeFloorLogged;
 
     public double Bankroll { get; private set; }
     public double InitialBankroll { get; private set; }
@@ -111,6 +112,14 @@ public sealed class Portfolio
 
     public Signal? GenerateSignal(MarketInfo market, Estimate estimate)
     {
+        if (ClobApiClient.FeeRate > 0 && 2.0 * ClobApiClient.FeeRate + 0.005 > _config.MinEdge
+            && !_feeFloorLogged)
+        {
+            _feeFloorLogged = true;
+            _log.LogWarning(
+                "Min edge raised to {Eff:P1} by the {Fee:P2}/side taker fee (config {Cfg:P1})",
+                EffectiveMinEdge, ClobApiClient.FeeRate, _config.MinEdge);
+        }
         var fair = estimate.FairProbability;
         var uncertainty = Math.Max(0, estimate.Confidence * _config.UncertaintyEdgeMultiplier);
         var yesExecutionPrice = EstimateBuyExecutionPrice(market.OutcomeYesPrice);
@@ -121,13 +130,13 @@ public sealed class Portfolio
         Side side;
         double marketPrice, executionPrice;
 
-        if (yesEdge > noEdge && yesEdge > _config.MinEdge)
+        if (yesEdge > noEdge && yesEdge > EffectiveMinEdge)
         {
             side = Side.YES;
             marketPrice = market.OutcomeYesPrice;
             executionPrice = yesExecutionPrice;
         }
-        else if (noEdge > _config.MinEdge)
+        else if (noEdge > EffectiveMinEdge)
         {
             side = Side.NO;
             marketPrice = market.OutcomeNoPrice;
@@ -149,6 +158,15 @@ public sealed class Portfolio
     }
 
     /// <summary>
+    /// Minimum edge that actually has to clear: the configured value, or the
+    /// round-trip taker fee plus 0.5pp when fee-enabled markets are in play.
+    /// A 2% edge cannot pay a 4.32% fee per side, so such trades are negative
+    /// before they start (journal: mean -0.28 USD/trade over 90 trips).
+    /// </summary>
+    public double EffectiveMinEdge =>
+        Math.Max(_config.MinEdge, 2.0 * ClobApiClient.FeeRate + 0.005);
+
+    /// <summary>
     /// Floor a USD amount to cents. Order sizes must never round UP: the CLOB
     /// compares its own balance with the order amount, so 1.489223 rounded to 1.49
     /// produced a rejected order ("balance: 1489223, order amount: 1489400").
@@ -165,11 +183,19 @@ public sealed class Portfolio
         double quoteAgeSeconds,
         double? sizeCapUsd)
     {
+        if (ClobApiClient.FeeRate > 0 && 2.0 * ClobApiClient.FeeRate + 0.005 > _config.MinEdge
+            && !_feeFloorLogged)
+        {
+            _feeFloorLogged = true;
+            _log.LogWarning(
+                "Min edge raised to {Eff:P1} by the {Fee:P2}/side taker fee (config {Cfg:P1})",
+                EffectiveMinEdge, ClobApiClient.FeeRate, _config.MinEdge);
+        }
         var fair = estimate.FairProbability;
         var uncertainty = Math.Max(0, estimate.Confidence * _config.UncertaintyEdgeMultiplier);
         var fairForSide = Math.Max(0, (side == Side.YES ? fair : 1.0 - fair) - uncertainty);
         var edge = fairForSide - executionPrice;
-        if (edge <= _config.MinEdge || executionPrice <= 0 || executionPrice >= 1) return null;
+        if (edge <= EffectiveMinEdge || executionPrice <= 0 || executionPrice >= 1) return null;
 
         // Kelly criterion: f* = (b*p - q) / b
         var b = (1.0 / executionPrice) - 1.0;

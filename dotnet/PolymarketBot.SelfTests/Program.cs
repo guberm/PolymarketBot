@@ -135,6 +135,13 @@ if (Math.Abs(feePortfolio.Bankroll - 4.75) > 1e-9)
 feePortfolio.ChargeFee(-1);
 if (Math.Abs(feePortfolio.Bankroll - 4.75) > 1e-9)
     throw new Exception("ChargeFee must ignore a non-positive fee");
+
+// A 2% edge cannot pay a 4.32%/side taker fee, so the effective floor must be
+// at least the configured MinEdge and, once a fee is known, at least 2*fee + 0.5pp.
+if (feePortfolio.EffectiveMinEdge < config.MinEdge - 1e-12)
+    throw new Exception("EffectiveMinEdge must never fall below the configured MinEdge");
+if (feePortfolio.EffectiveMinEdge < 2.0 * ClobApiClient.FeeRate + 0.005 - 1e-12)
+    throw new Exception("EffectiveMinEdge must cover the round-trip taker fee");
 portfolio.Positions.Add(new Position
 {
     ConditionId = "market-1",

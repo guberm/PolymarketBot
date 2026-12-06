@@ -117,8 +117,8 @@ log.LogInformation("Run {RunId} started", runId);
 log.LogInformation(new string('=', 60));
 log.LogInformation("Polymarket Bot (.NET) v{Version}", AppVersion.BotVersion);
 log.LogInformation("Mode: {Mode} | Config bankroll: ${Bankroll:F2}", mode, config.InitialBankroll);
-log.LogInformation("Min edge: {MinEdge:P0} + {Multiplier:G}x std | Max position: {MaxPos:P0}",
-    config.MinEdge, config.UncertaintyEdgeMultiplier, EffectiveMaxPositionPct(config));
+log.LogInformation("Min edge: {MinEdge:P1} (fee floor {Fee:P1}) + {Multiplier:G}x std | Max position: {MaxPos:P0}",
+    EffectiveMinEdgePct(config), 2.0 * ClobApiClient.FeeRate + 0.005, config.UncertaintyEdgeMultiplier, EffectiveMaxPositionPct(config));
 log.LogInformation("Scan interval: {Interval} min | Markets/cycle: {Markets}",
     config.ScanIntervalMinutes, config.MarketsPerCycle);
 var _modeLabel = config.MultiProvider ? "multi" : config.AiProvider;
@@ -148,7 +148,7 @@ log.LogInformation(new string('=', 60));
             config.MaxCycleApiCostUsd, config.MaxDailyApiCostUsd);
     else
         log.LogInformation("  LLM costs:      off (budgets disabled)");
-    log.LogInformation("  Min edge:       {E:P0}",  config.MinEdge);
+    log.LogInformation("  Min edge:       {E:P1} (fee floor {Fee:P1})", EffectiveMinEdgePct(config), 2.0 * ClobApiClient.FeeRate + 0.005);
     log.LogInformation("  Uncertainty:    {M:G}x std dev", config.UncertaintyEdgeMultiplier);
     log.LogInformation("── RISK ─────────────────────────────────────────────────────");
     var effectiveKelly = EffectiveKellyFraction(config);
@@ -195,7 +195,7 @@ if (console_)
     Console.WriteLine($"\n{new string('=', 60)}");
     Console.WriteLine($"  POLYMARKET BOT (.NET) v{AppVersion.BotVersion} — {mode} MODE");
     Console.WriteLine(
-        $"  Config bankroll: ${config.InitialBankroll:F2} | Min edge: {config.MinEdge:P0} + {config.UncertaintyEdgeMultiplier:G}x std");
+        $"  Config bankroll: ${config.InitialBankroll:F2} | Min edge: {EffectiveMinEdgePct(config):P1} (fee floor {2.0 * ClobApiClient.FeeRate + 0.005:P1}) + {config.UncertaintyEdgeMultiplier:G}x std");
     Console.WriteLine($"  Risk: {EffectiveMaxPositionPct(config):P0}/pos, {EffectiveMaxExposurePct(config):P0}/total, {EffectiveDailyStopLossPct(config):P0}/daily-SL, dd={config.MaxDrawdownPct:P0}, kelly={config.KellyFraction:F2}");
     Console.WriteLine($"  Caps: event {config.MaxEventExposurePct:P0}, category {config.MaxCategoryExposurePct:P0}, max {config.MaxConcurrentPositions} positions");
     Console.WriteLine($"  Scan: every {config.ScanIntervalMinutes}min, {config.MarketsPerCycle} markets/cycle");
@@ -1403,6 +1403,9 @@ static string Truncate(string s, int maxLen) => s.Length <= maxLen ? s : s[..max
 static double EffectiveKellyFraction(BotConfig config) =>
     config.LiveTrading && !config.AllowUnsafeRisk ? Math.Min(config.KellyFraction, 0.50) : config.KellyFraction;
 
+static double EffectiveMinEdgePct(BotConfig config) =>
+    Math.Max(config.MinEdge, 2.0 * ClobApiClient.FeeRate + 0.005);
+
 static double EffectiveMaxPositionPct(BotConfig config) =>
     config.LiveTrading && !config.AllowUnsafeRisk ? Math.Min(config.MaxPositionPct, 0.15) : config.MaxPositionPct;
 
@@ -1462,5 +1465,5 @@ internal static class Banner
 
 internal static class AppVersion
 {
-    public const string BotVersion = "1.10.8";
+    public const string BotVersion = "1.10.9";
 }
