@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Microsoft.Extensions.Logging;
 
 namespace PolymarketBot.Services;
 
@@ -6,44 +7,65 @@ public readonly record struct ProviderCalibrationStats(int Count, double Squared
 
 public static class CalibrationWeights
 {
-    public static Dictionary<string, ProviderCalibrationStats> Load(string path)
+    public static Dictionary<string, ProviderCalibrationStats> Load(
+        string path, double holdoutFraction = 0.2, ILogger? log = null)
     {
         if (!File.Exists(path)) return [];
         var outcomes = new Dictionary<string, double>();
+        var rows = new List<(double Ts, string Cid, Dictionary<string, double> Estimates)>();
         foreach (var line in File.ReadLines(path))
         {
             try
             {
                 using var doc = JsonDocument.Parse(line);
                 var root = doc.RootElement;
+                var cid = Text(root, "condition_id");
                 if (Text(root, "record_type") == "resolution" &&
                     root.TryGetProperty("actual_outcome", out var actual))
-                    outcomes[Text(root, "condition_id")] = actual.GetDouble();
+                {
+                    outcomes[cid] = actual.GetDouble();
+                    continue;
+                }
+                if (Text(root, "record_type", "evaluation") != "evaluation" ||
+                    !root.TryGetProperty("provider_estimates", out var providers) ||
+                    providers.ValueKind != JsonValueKind.Object) continue;
+                var ts = root.TryGetProperty("timestamp", out var t) && t.ValueKind == JsonValueKind.Number
+                    ? t.GetDouble() : 0;
+                var estimates = new Dictionary<string, double>();
+                foreach (var provider in providers.EnumerateObject())
+                    estimates[provider.Name] = provider.Value.GetDouble();
+                rows.Add((ts, cid, estimates));
             }
             catch (Exception ex) when (ex is JsonException or InvalidOperationException or FormatException) { }
         }
 
         var stats = new Dictionary<string, ProviderCalibrationStats>();
-        foreach (var line in File.ReadLines(path))
+        if (rows.Count == 0) return stats;
+
+        // Holdout: the newest slice of the recorded time span is never used to fit
+        // the weights. Weights tuned on every resolution are weights that already
+        // know the answer; keeping a deferred slice means the reported fit is not
+        // the fit of the data it was chosen on.
+        rows.Sort((a, b) => a.Ts.CompareTo(b.Ts));
+        var fitCount = (int)Math.Round(rows.Count * (1 - Math.Clamp(holdoutFraction, 0, 0.8)));
+        fitCount = Math.Clamp(fitCount, 0, rows.Count);
+        var fitted = 0;
+        for (var i = 0; i < fitCount; i++)
         {
-            try
+            var (_, cid, estimates) = rows[i];
+            if (!outcomes.TryGetValue(cid, out var outcome)) continue;
+            fitted++;
+            foreach (var (provider, probability) in estimates)
             {
-                using var doc = JsonDocument.Parse(line);
-                var root = doc.RootElement;
-                if (Text(root, "record_type", "evaluation") != "evaluation" ||
-                    !outcomes.TryGetValue(Text(root, "condition_id"), out var outcome) ||
-                    !root.TryGetProperty("provider_estimates", out var providers) ||
-                    providers.ValueKind != JsonValueKind.Object) continue;
-                foreach (var provider in providers.EnumerateObject())
-                {
-                    var probability = provider.Value.GetDouble();
-                    stats.TryGetValue(provider.Name, out var current);
-                    stats[provider.Name] = new ProviderCalibrationStats(
-                        current.Count + 1, current.SquaredError + Math.Pow(probability - outcome, 2));
-                }
+                stats.TryGetValue(provider, out var current);
+                stats[provider] = new ProviderCalibrationStats(
+                    current.Count + 1, current.SquaredError + Math.Pow(probability - outcome, 2));
             }
-            catch (Exception ex) when (ex is JsonException or InvalidOperationException or FormatException) { }
         }
+        log?.LogInformation(
+            "Calibration weights: {Fitted} evaluations fitted, {Holdout} held out (newest {Pct:P0} of the span)",
+            fitted, rows.Count - fitCount, Math.Clamp(holdoutFraction, 0, 0.8));
+
         return stats;
     }
 

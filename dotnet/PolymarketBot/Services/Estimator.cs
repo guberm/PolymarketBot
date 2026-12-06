@@ -72,7 +72,7 @@ public sealed class Estimator
     private void RefreshCalibration()
     {
         _calibrationStats = _config.CalibrationWeightingEnabled
-            ? CalibrationWeights.Load(Path.Combine(_config.DataDir, "estimates.jsonl"))
+            ? CalibrationWeights.Load(Path.Combine(_config.DataDir, "estimates.jsonl"), 0.2, _log)
             : [];
     }
 

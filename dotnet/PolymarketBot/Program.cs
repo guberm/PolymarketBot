@@ -113,6 +113,11 @@ var runId = Guid.NewGuid().ToString("N")[..12];
 using var runLogScope = log.BeginScope(new Dictionary<string, object?> { ["run_id"] = runId });
 
 ClobApiClient.LoadStoredFeeRate(config.DataDir, log);
+var prereg = Preregistration.Check(config.DataDir, new Preregistration.Thresholds(
+    config.MinEdge, config.KellyFraction, config.MaxPositionPct, config.MaxTotalExposurePct,
+    config.DailyStopLossPct, config.MaxDrawdownPct, config.MaxEventExposurePct,
+    config.MaxCategoryExposurePct, config.MaxConcurrentPositions, config.PositionStopLossPct,
+    config.TakeProfitPrice), AppVersion.BotVersion, log);
 var mode = config.LiveTrading ? "LIVE" : "PAPER";
 log.LogInformation("Run {RunId} started", runId);
 log.LogInformation(new string('=', 60));
@@ -1479,5 +1484,5 @@ internal static class Banner
 
 internal static class AppVersion
 {
-    public const string BotVersion = "1.11.1";
+    public const string BotVersion = "1.11.2";
 }

@@ -160,6 +160,39 @@ if (double.IsNaN(gateRandomMean))
     throw new Exception("BaselineGate random mean must stay a number when the path is short");
 if (BaselineGate.Compare(Array.Empty<BaselineGate.Trip>(), gateHistory).Count != 0)
     throw new Exception("BaselineGate must report zero trips for an empty journal");
+
+
+// Calibration weights must not be fitted on the newest slice of the journal: with
+// 10 records and a 20% holdout only 8 may reach the weights.
+var calDir = Path.Combine(Path.GetTempPath(), "hermes-cal-" + Guid.NewGuid().ToString("N"));
+Directory.CreateDirectory(calDir);
+var calPath = Path.Combine(calDir, "estimates.jsonl");
+var calLines = new List<string>();
+for (var i = 0; i < 10; i++)
+{
+    calLines.Add("{\"record_type\":\"evaluation\",\"timestamp\":" + (1000 + i) + ",\"condition_id\":\"c" + i + "\",\"provider_estimates\":{\"a\":0.5}}");
+    calLines.Add("{\"record_type\":\"resolution\",\"condition_id\":\"c" + i + "\",\"actual_outcome\":1.0}");
+}
+File.WriteAllLines(calPath, calLines);
+var calStats = CalibrationWeights.Load(calPath, 0.2);
+Directory.Delete(calDir, true);
+if (!calStats.TryGetValue("a", out var calSample) || calSample.Count != 8)
+    throw new Exception($"CalibrationWeights must fit 8 of 10 rows with a 20% holdout, got {calSample.Count}");
+
+// Pre-registration: the first run records the thresholds, an unchanged run keeps
+// them, and a moved threshold is counted as a variant.
+var preDir = Path.Combine(Path.GetTempPath(), "hermes-pre-" + Guid.NewGuid().ToString("N"));
+Directory.CreateDirectory(preDir);
+var preLogger = loggerFactory.CreateLogger("prereg");
+var preA = new Preregistration.Thresholds(0.09, 0.15, 0.15, 1.0, 0.2, 0.5, 0.3, 0.8, 8, 0.2, 0.95);
+var preFirst = Preregistration.Check(preDir, preA, "test", preLogger);
+var preSame = Preregistration.Check(preDir, preA, "test", preLogger);
+var preMoved = Preregistration.Check(preDir, preA with { MinEdge = 0.10 }, "test", preLogger);
+Directory.Delete(preDir, true);
+if (preFirst.Changed || preSame.Changed)
+    throw new Exception("Preregistration must not report a change for identical thresholds");
+if (!preMoved.Changed || preMoved.Variants != 1)
+    throw new Exception($"Preregistration must count a moved threshold as variant 1, got {preMoved.Variants}");
 portfolio.Positions.Add(new Position
 {
     ConditionId = "market-1",
