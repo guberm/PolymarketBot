@@ -460,6 +460,12 @@ public sealed class LiveTrader : ITrader
         portfolio.OpenPosition(position);
         portfolio.MarkOrderApplied(result.OrderId);
 
+        // Taker fee on fee-enabled markets is charged on top of the order amount.
+        // Recording and charging it keeps the journal and the bankroll in step with
+        // the exchange instead of drifting by the fee on every fill.
+        var entryFee = ClobApiClient.FeeRate * actualCost;
+        if (entryFee > 0) portfolio.ChargeFee(entryFee);
+
         return new Trade
         {
             TradeId = Guid.NewGuid().ToString(),
@@ -480,6 +486,7 @@ public sealed class LiveTrader : ITrader
             SlippageBps = signal.ExecutionPrice > 0
                 ? (actualPrice - signal.ExecutionPrice) / signal.ExecutionPrice * 10_000 : 0,
             FillStatus = fill.Value.Status,
+            FeeUsd = entryFee,
         };
     }
 
@@ -550,6 +557,11 @@ public sealed class LiveTrader : ITrader
         var pnl = portfolio.ReducePosition(pos.ConditionId, fill.Value.Shares, actualFillPrice);
         portfolio.MarkOrderApplied(result.OrderId);
 
+        // The taker fee is charged on the proceeds too, so the journal and bankroll
+        // account for it on the exit as well as on the entry.
+        var exitFee = ClobApiClient.FeeRate * fill.Value.Value;
+        if (exitFee > 0) portfolio.ChargeFee(exitFee);
+
         _log.LogInformation("SOLD: {Question} fill={FillPrice:F4} (limit={Limit:F4}) PnL=${Pnl:+0.00;-0.00} ({Reason})",
             pos.Question[..Math.Min(pos.Question.Length, 40)], actualFillPrice, price, pnl, exitSignal.ExitReason);
 
@@ -572,6 +584,7 @@ public sealed class LiveTrader : ITrader
             SlippageBps = exitSignal.CurrentPrice > 0
                 ? (exitSignal.CurrentPrice - actualFillPrice) / exitSignal.CurrentPrice * 10_000 : 0,
             FillStatus = fill.Value.Status,
+            FeeUsd = exitFee,
         };
     }
 

@@ -426,6 +426,18 @@ public sealed class Portfolio
         return pnl;
     }
 
+    /// <summary>
+    /// Charge the taker fee the exchange takes on top of the order amount. The fee
+    /// is paid in cash, so the bankroll has to lose it too, otherwise the journal
+    /// and the bankroll drift by the fee on every fill.
+    /// </summary>
+    public void ChargeFee(double feeUsd)
+    {
+        if (feeUsd <= 0) return;
+        Bankroll = Math.Max(0, Bankroll - feeUsd);
+        _log.LogInformation("Taker fee ${Fee:F4} charged; bankroll now ${Bankroll:F2}", feeUsd, Bankroll);
+    }
+
     public double ResolvePosition(string conditionId, bool won)
     {
         var pos = Positions.FirstOrDefault(p => p.ConditionId == conditionId);

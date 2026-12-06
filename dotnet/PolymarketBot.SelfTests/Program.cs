@@ -124,6 +124,17 @@ var config = new BotConfig
 };
 var portfolio = new Portfolio(config, loggerFactory.CreateLogger<Portfolio>());
 portfolio.SyncBalance(50.0);
+
+// The taker fee is paid in cash, so charging it must lower the bankroll and must
+// never take it below zero; the journal records the same fee per trade (FeeUsd).
+var feePortfolio = new Portfolio(config, loggerFactory.CreateLogger<Portfolio>());
+feePortfolio.SyncBalance(5.0);
+feePortfolio.ChargeFee(0.25);
+if (Math.Abs(feePortfolio.Bankroll - 4.75) > 1e-9)
+    throw new Exception($"ChargeFee must subtract 0.25 from 5.00, got {feePortfolio.Bankroll}");
+feePortfolio.ChargeFee(-1);
+if (Math.Abs(feePortfolio.Bankroll - 4.75) > 1e-9)
+    throw new Exception("ChargeFee must ignore a non-positive fee");
 portfolio.Positions.Add(new Position
 {
     ConditionId = "market-1",

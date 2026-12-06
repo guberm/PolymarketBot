@@ -20,4 +20,5 @@ public sealed class Trade
     public double QuotedVwap { get; init; }
     public double SlippageBps { get; init; }
     public string FillStatus { get; init; } = "";
+    public double FeeUsd { get; init; }
 }
