@@ -270,7 +270,7 @@ public sealed class ClobApiClient
         long ticksPerUnit = (long)Math.Round(1.0 / tickSizeD);
         long priceInTicks = (long)Math.Round(roundedPrice / tickSizeD);
         takerAmount = ClampTakerToCash(takerAmount, priceInTicks, ticksPerUnit,
-            amountUsd / (1.0 + FeeRate));
+            amountUsd / (1.0 + FeeRate + 0.002));
         long makerAmount = takerAmount * priceInTicks / ticksPerUnit;
         if (takerAmount < 5_000_000)
         {

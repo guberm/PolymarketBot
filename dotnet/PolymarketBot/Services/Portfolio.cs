@@ -193,7 +193,7 @@ public sealed class Portfolio
         // Fee-enabled markets also charge a taker fee on top (0.6% on the Variational
         // order: "order amount: 4860000, fee estimate: 29160"), so a size equal to the
         // cash is still rejected. Leave room for the fee once it is learned.
-        sizeUsd = Math.Min(sizeUsd, Bankroll / (1.0 + ClobApiClient.FeeRate));
+        sizeUsd = Math.Min(sizeUsd, Bankroll / (1.0 + ClobApiClient.FeeRate + 0.002));
         if (sizeCapUsd.HasValue) sizeUsd = Math.Min(sizeUsd, sizeCapUsd.Value);
 
         if (sizeUsd < _config.MinTradeUsd) return null;
