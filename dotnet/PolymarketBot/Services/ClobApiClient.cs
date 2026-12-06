@@ -99,13 +99,7 @@ public sealed class ClobApiClient
         // Remember the learned taker fee across restarts: a fee-enabled market rejects
         // one order per process otherwise.
         _feeFile = Path.Combine(config.DataDir, "fee-rate.json");
-        try
-        {
-            if (File.Exists(_feeFile))
-                FeeRate = JsonDocument.Parse(File.ReadAllText(_feeFile))
-                    .RootElement.GetProperty("feeRate").GetDouble();
-        }
-        catch (Exception ex) { _log.LogDebug("Stored fee rate not loaded: {Err}", ex.Message); }
+        LoadStoredFeeRate(config.DataDir, _log);
         _exchangeAddress = ResolveV2ExchangeAddress(config.ExchangeAddress, false);
         _negRiskExchangeAddress = ResolveV2ExchangeAddress(config.NegRiskExchangeAddress, true);
         _exchangeDomainSep = ComputeExchangeDomainSeparator(_chainId, _exchangeAddress);
@@ -201,6 +195,22 @@ public sealed class ClobApiClient
     /// Learned from the rejection and used to leave room in later sizes.
     /// </summary>
     public static double FeeRate { get; private set; }
+
+    /// <summary>
+    /// Load the learned taker fee saved by an earlier run. Called at startup so the
+    /// banner and the first sizes already know it instead of showing a 0% fee.
+    /// </summary>
+    public static void LoadStoredFeeRate(string dataDir, ILogger? log = null)
+    {
+        try
+        {
+            var file = Path.Combine(dataDir, "fee-rate.json");
+            if (!File.Exists(file)) return;
+            var text = File.ReadAllText(file).TrimStart('\uFEFF');
+            FeeRate = JsonDocument.Parse(text).RootElement.GetProperty("feeRate").GetDouble();
+        }
+        catch (Exception ex) { log?.LogDebug("Stored fee rate not loaded: {Err}", ex.Message); }
+    }
 
     public static double ParseFeeRate(string body)
     {

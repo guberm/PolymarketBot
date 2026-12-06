@@ -112,6 +112,7 @@ var log = loggerFactory.CreateLogger("bot.main");
 var runId = Guid.NewGuid().ToString("N")[..12];
 using var runLogScope = log.BeginScope(new Dictionary<string, object?> { ["run_id"] = runId });
 
+ClobApiClient.LoadStoredFeeRate(config.DataDir, log);
 var mode = config.LiveTrading ? "LIVE" : "PAPER";
 log.LogInformation("Run {RunId} started", runId);
 log.LogInformation(new string('=', 60));
@@ -1465,5 +1466,5 @@ internal static class Banner
 
 internal static class AppVersion
 {
-    public const string BotVersion = "1.10.9";
+    public const string BotVersion = "1.10.10";
 }
