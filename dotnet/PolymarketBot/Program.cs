@@ -358,6 +358,7 @@ var walletFlowShadow = config.WalletFlowShadowEnabled
     ? new WalletFlowShadow(config, httpClient, loggerFactory.CreateLogger<WalletFlowShadow>())
     : null;
 var notifier = new Notifier(config, loggerFactory.CreateLogger<Notifier>());
+var baselineGate = new BaselineGate(config.DataDir, loggerFactory.CreateLogger<BaselineGate>());
 
 // ── Validate Anthropic API key ───────────────────────────────────
 
@@ -514,6 +515,8 @@ while (!cts.Token.IsCancellationRequested)
     }
 
     log.LogInformation("--- Cycle {Cycle} ---", cycle);
+    // Compare closed trades with a random entry of the same month before adding more.
+    baselineGate.Evaluate(DateTimeOffset.UtcNow.ToUnixTimeSeconds());
     estimator.ResetCycle();
     var cycleApiCostStart = portfolio.TotalApiCost;
 
@@ -1103,6 +1106,8 @@ while (!cts.Token.IsCancellationRequested)
             var walletFlowReference = walletFlowShadow is not null
                 ? await walletFlowShadow.LookupAsync(market, cts.Token)
                 : null;
+            baselineGate.RecordPrice(market.ConditionId, market.OutcomeYesPrice,
+                DateTimeOffset.UtcNow.ToUnixTimeSeconds());
 
             // Only halt if total portfolio value (not just free USDC) is depleted
             if (portfolio.Equity() < 1.0)
@@ -1248,6 +1253,14 @@ while (!cts.Token.IsCancellationRequested)
             {
                 Con($"  {idx} -> {estimate.FairProbability:P0} edge={signal.Edge:P1}");
                 Con($"  {idx} >>> BUY {signal.Side} ${signal.PositionSizeUsd:F2} @ VWAP {signal.ExecutionPrice:F3}...");
+            }
+
+            if (baselineGate.Blocked)
+            {
+                log.LogWarning("  {Idx} SKIP (baseline gate): {Reason}", idx, baselineGate.Reason);
+                Con($"{RED}{idx} SKIP (baseline gate): no edge over random entry{RESET}");
+                notifier.NotifyBuyFail(signal.Market, signal, $"blocked: baseline gate - {baselineGate.Reason}");
+                continue;
             }
 
             if (liveTrader is { HasUncertainIntents: true } or { IsDegraded: true })
@@ -1466,5 +1479,5 @@ internal static class Banner
 
 internal static class AppVersion
 {
-    public const string BotVersion = "1.10.10";
+    public const string BotVersion = "1.11.0";
 }

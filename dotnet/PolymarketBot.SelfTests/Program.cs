@@ -142,6 +142,24 @@ if (feePortfolio.EffectiveMinEdge < config.MinEdge - 1e-12)
     throw new Exception("EffectiveMinEdge must never fall below the configured MinEdge");
 if (feePortfolio.EffectiveMinEdge < 2.0 * ClobApiClient.FeeRate + 0.005 - 1e-12)
     throw new Exception("EffectiveMinEdge must cover the round-trip taker fee");
+
+// Baseline gate: the bot's PnL over a trip must be priced from the journal, and a
+// random entry on the same path in the same month must never be assumed positive.
+var gateHistory = new Dictionary<string, List<(double Ts, double Price)>>
+{
+    ["g"] = Enumerable.Range(0, 30).Select(i => (1_700_000_000.0 + i * 3600.0, 0.30 + 0.001 * (i % 5))).ToList(),
+};
+var gateTrips = new List<BaselineGate.Trip>
+{
+    new("g", 1_700_000_100.0, 7200, 0.30, 0.32, 10, 3, 1_700_007_300.0),
+};
+var (gateBotMean, gateRandomMean, gateCount) = BaselineGate.Compare(gateTrips, gateHistory);
+if (gateCount != 1 || Math.Abs(gateBotMean - 0.2) > 1e-9)
+    throw new Exception($"BaselineGate must price the trip as (0.32-0.30)*10 = 0.2, got {gateBotMean} x {gateCount}");
+if (double.IsNaN(gateRandomMean))
+    throw new Exception("BaselineGate random mean must stay a number when the path is short");
+if (BaselineGate.Compare(Array.Empty<BaselineGate.Trip>(), gateHistory).Count != 0)
+    throw new Exception("BaselineGate must report zero trips for an empty journal");
 portfolio.Positions.Add(new Position
 {
     ConditionId = "market-1",
