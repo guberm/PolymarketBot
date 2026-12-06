@@ -926,6 +926,17 @@ public sealed class MainForm : Form
             _tradesGrid.Columns[col].FillWeight = weight;
             _tradesGrid.Columns[col].MinimumWidth = 30;
         }
+        // The time cell shows only HH:mm:ss, so the grid's own text sort put trades
+        // from different days in the wrong order. Every row carries its epoch
+        // timestamp in Tag, and the time column is ordered by that number instead.
+        _tradesGrid.SortCompare += (_, e) =>
+        {
+            if (e.Column.Index != 0) return;
+            if (_tradesGrid.Rows[e.RowIndex1].Tag is not double left ||
+                _tradesGrid.Rows[e.RowIndex2].Tag is not double right) return;
+            e.SortResult = left.CompareTo(right);
+            e.Handled = true;
+        };
         _tradesGrid.ColumnHeaderMouseClick += (_, e) =>
         {
             if (e.ColumnIndex < 0 || e.ColumnIndex >= _tradesGrid.Columns.Count) return;
@@ -2164,8 +2175,10 @@ public sealed class MainForm : Form
             return;
         }
         if (countLabel != null) countLabel.Text = _trades.Count.ToString();
+        // Order by the numeric timestamp: Str() gave the epoch as text, so "999..." sorted
+        // after "1000..." and the list was not newest-first.
         var sorted = _trades
-            .OrderByDescending(t => DashboardModel.Str(t, "timestamp"))
+            .OrderByDescending(t => DashboardModel.Num(t, "timestamp"))
             .Take(500);
         foreach (var t in sorted)
         {
@@ -2183,6 +2196,7 @@ public sealed class MainForm : Form
                 I18n.FmtUsd(DashboardModel.Num(t, "size_usd")),
                 kelly is > 0 ? $"{kelly * 100:0.0}%" : "—",
                 exit.Length > 0 ? exit.Replace('_', ' ') : "—");
+            _tradesGrid.Rows[row].Tag = DashboardModel.Num(t, "timestamp");
             var cells = _tradesGrid.Rows[row].Cells;
             cells[1].Style.ForeColor = action == "BUY" ? Theme.Green : Theme.Amber;
             cells[2].Style.ForeColor = side == "YES" ? Theme.Green : Theme.Blue;

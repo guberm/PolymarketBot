@@ -1,7 +1,7 @@
 'use strict'
 const assert = require('assert')
 const fs = require('fs')
-const { buildAttention, buildProviderHealth, buildHistoryPoint, buildHistorySeries, buildBotEnvironment, buildVpnLaunch, clampPaneSize, connectionMode, parseProcessLogChunk, dedupeLogs, formatLogText, toWslPath, notificationFromLog, appendNotification, markNotificationRead, markAllNotificationsRead, unreadNotificationCount } = require('./dashboard-model')
+const { sortTradesByTime, tradeTimeValue, buildAttention, buildProviderHealth, buildHistoryPoint, buildHistorySeries, buildBotEnvironment, buildVpnLaunch, clampPaneSize, connectionMode, parseProcessLogChunk, dedupeLogs, formatLogText, toWslPath, notificationFromLog, appendNotification, markNotificationRead, markAllNotificationsRead, unreadNotificationCount } = require('./dashboard-model')
 
 const now = Date.parse('2026-07-31T20:00:00Z')
 const portfolio = {
@@ -196,3 +196,15 @@ assert(rendererSource.includes('DashboardModel.notificationFromLog'))
 assert(rendererSource.includes('DashboardModel.markNotificationRead'))
 assert(rendererSource.includes('DashboardModel.markAllNotificationsRead'))
 console.log('dashboard model self-checks passed')
+
+// Trade history must be ordered by real time, not by the timestamp's text:
+// trades.jsonl writes epoch seconds while log-derived rows carry ISO strings.
+const mixedTrades = [
+  { id: 'old', timestamp: 1785530833.78, question: 'epoch seconds' },
+  { id: 'new', timestamp: '2026-12-06T13:15:58Z', question: 'iso string' },
+  { id: 'mid', timestamp: 1785530834.01, question: 'epoch later' },
+]
+assert.deepStrictEqual(sortTradesByTime(mixedTrades).map(t => t.id), ['new', 'mid', 'old'])
+assert.deepStrictEqual(sortTradesByTime(mixedTrades, 'asc').map(t => t.id), ['old', 'mid', 'new'])
+assert.strictEqual(tradeTimeValue({ timestamp: '2026-12-06T13:15:58Z' }), Date.parse('2026-12-06T13:15:58Z'))
+console.log('trade history sorts by time')

@@ -236,6 +236,20 @@ function parseProcessLogChunk(buffer = '', chunk = '', fallbackLevel = 'INFO', f
   return { entries, remaining }
 }
 
+/**
+ * Order trades by their real time. Timestamps arrive as epoch seconds in
+ * trades.jsonl and as ISO strings from the log, so comparing them as text put
+ * "2026-12-06T..." next to "1785530833.78" and the list was not newest-first.
+ */
+function sortTradesByTime(trades = [], dir = 'desc') {
+  const sign = dir === 'asc' ? 1 : -1
+  return [...trades].sort((a, b) => sign * (asTime(a.timestamp) - asTime(b.timestamp)))
+}
+
+function tradeTimeValue(trade = {}) {
+  return asTime(trade.timestamp)
+}
+
 function dedupeLogs(entries = []) {
   const seen = new Map()
   return entries.filter(entry => {
@@ -298,6 +312,6 @@ function unreadNotificationCount(items = []) {
   return items.reduce((count, item) => count + (item.read ? 0 : 1), 0)
 }
 
-const dashboardModel = { buildAttention, buildProviderHealth, buildHistoryPoint, buildHistorySeries, buildBotEnvironment, buildVpnLaunch, clampPaneSize, connectionMode, parseProcessLogChunk, dedupeLogs, formatLogText, toWslPath, notificationFromLog, appendNotification, markNotificationRead, markAllNotificationsRead, unreadNotificationCount }
+const dashboardModel = { sortTradesByTime, tradeTimeValue, buildAttention, buildProviderHealth, buildHistoryPoint, buildHistorySeries, buildBotEnvironment, buildVpnLaunch, clampPaneSize, connectionMode, parseProcessLogChunk, dedupeLogs, formatLogText, toWslPath, notificationFromLog, appendNotification, markNotificationRead, markAllNotificationsRead, unreadNotificationCount }
 if (typeof module !== 'undefined') module.exports = dashboardModel
 if (typeof window !== 'undefined') window.DashboardModel = dashboardModel

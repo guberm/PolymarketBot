@@ -454,7 +454,8 @@ async function init() {
 }
 
 // ── Main refresh ──────────────────────────────────────────────────────────
-let refreshInFlight = null
+let refreshInFlight = null
+
 let _lastRenderSig = null
 let refreshQueued = false
 
@@ -647,7 +648,7 @@ function renderCategoryFilters() {
 // ── Trade value extractor ─────────────────────────────────────────────────
 function getTradeVal(t, col) {
   switch (col) {
-    case 'time':   return t.timestamp || ''
+    case 'time':   return DashboardModel.tradeTimeValue(t)
     case 'action': return t.action || ''
     case 'side':   return t.side || ''
     case 'market': return t.question || ''
@@ -1065,7 +1066,8 @@ function renderTrades() {
       return tradesSort.dir === 'asc' ? cmp : -cmp
     })
   } else {
-    sorted.sort((a, b) => String(b.timestamp).localeCompare(String(a.timestamp)))
+    // Numeric time: comparing the epoch as text broke ordering (and mixed ISO/epoch rows).
+    sorted = DashboardModel.sortTradesByTime(trades, 'desc')
   }
   const recent = sorted.slice(0, 500)
   setInner(tbody, recent.map(t => {
