@@ -1260,6 +1260,7 @@ public sealed class MainForm : Form
                 // no trailing widget (the trade-history card passes a 0x0 spacer)
                 card.Header.Height = 30;
                 trailing.Location = new Point(card.Header.Width - Theme.PadM, 0);
+                card.FitTitle();
                 return;
             }
             var besideTitle = card.Header.Width - trailing.Width - Theme.PadM;
@@ -1282,6 +1283,8 @@ public sealed class MainForm : Form
                 trailing.Location = new Point(
                     Math.Max(Theme.PadM, card.Header.Width - Theme.PadM - trailing.Width), 30);
             }
+            // the trailing widget just moved: refit the title against the row it actually shares now
+            card.FitTitle();
         }
         card.Header.Resize += (_, _) => Layout();
         count.TextChanged += (_, _) => Layout();

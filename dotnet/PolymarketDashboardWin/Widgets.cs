@@ -113,6 +113,9 @@ public static class Widgets
             _header.DoubleClick += (_, _) => TileResizeRequested?.Invoke(this);
             _titleLabel.DoubleClick += (_, _) => TileResizeRequested?.Invoke(this);
             _header.Cursor = Cursors.Hand;
+            // A header widget that moved to its own line (PositionHeaderRow) frees width for the
+            // title, and that move does not resize the card - refit on the header's own resize too.
+            _header.Resize += (_, _) => FitTitle();
         }
 
         public void SetTitle(string text) { _titleLabel.Text = text; }
@@ -120,6 +123,12 @@ public static class Widgets
         protected override void OnResize(EventArgs eventargs)
         {
             base.OnResize(eventargs);
+            FitTitle();
+        }
+
+        /// <summary>Fits or elides the title against the width the widgets on its own header row leave.</summary>
+        internal void FitTitle()
+        {
             // reserve only what the header's own widgets occupy; a fixed 56px reservation
             // elided titles like "ПОЗИЦИИ ПО КАТЕГОРИЯМ" on cards that have no widgets at all
             var reserved = 0;
