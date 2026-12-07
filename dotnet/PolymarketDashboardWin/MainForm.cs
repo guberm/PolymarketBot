@@ -1255,35 +1255,17 @@ public sealed class MainForm : Form
         void Layout()
         {
             count.Location = new Point(card._titleLabel.Right + Theme.PadS, Theme.PadXs + 3);
-            if (trailing.Width <= 0)
-            {
-                // no trailing widget (the trade-history card passes a 0x0 spacer)
-                card.Header.Height = 30;
-                trailing.Location = new Point(card.Header.Width - Theme.PadM, 0);
-                card.FitTitle();
-                return;
-            }
-            var besideTitle = card.Header.Width - trailing.Width - Theme.PadM;
-            if (besideTitle >= count.Right + Theme.PadS)
-            {
-                // fits beside the title: one header row, right-aligned after the count badge
-                CapWidth(trailing, 0);
-                card.Header.Height = 30;
-                if (trailing.Height > card.Header.Height) trailing.Height = card.Header.Height;
-                trailing.Location = new Point(besideTitle,
-                    Math.Max(0, (card.Header.Height - trailing.Height) / 2));
-            }
-            else
-            {
-                // Narrow header: right-aligning here computes a NEGATIVE X, which drew the filter row
-                // over the title and outside the card (layout audit: overlap + out-of-parent). The row
-                // gets its own header line and wraps inside a width cap, so every filter stays reachable.
-                CapWidth(trailing, Math.Max(80, card.Header.Width - 2 * Theme.PadM));
-                card.Header.Height = 30 + trailing.Height + 4;
-                trailing.Location = new Point(
-                    Math.Max(Theme.PadM, card.Header.Width - Theme.PadM - trailing.Width), 30);
-            }
-            // the trailing widget just moved: refit the title against the row it actually shares now
+            // Anchor the trailing row from the LEFT (right after the count badge) and cap its width.
+            // Both inputs - the badge's right edge and the header's width - are independent of the
+            // row's OWN width, so a row that re-measures itself (RenderCategoryFilters sizes it from
+            // the measured category text) can never be pushed out of the header: it wraps inside the
+            // cap instead. Right-aligning it did exactly that (audit: escapes parent / overlap).
+            var x = Math.Max(Theme.PadS, count.Right + Theme.PadS);
+            CapWidth(trailing, trailing.Width <= 0 ? 0 : Math.Max(80, card.Header.Width - Theme.PadM - x));
+            var height = Math.Max(30, trailing.Height + 6);
+            card.Header.Height = height;
+            trailing.Location = new Point(x, trailing.Height <= 0 ? 0 : Math.Max(0, (height - trailing.Height) / 2));
+            // the row just moved: refit the title against the header width it actually shares now
             card.FitTitle();
         }
         card.Header.Resize += (_, _) => Layout();
