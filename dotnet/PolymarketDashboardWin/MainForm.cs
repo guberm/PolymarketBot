@@ -1287,6 +1287,10 @@ public sealed class MainForm : Form
             card.FitTitle();
         }
         card.Header.Resize += (_, _) => Layout();
+        // the trailing row can re-measure itself (a cleared width cap lets it grow back to one line):
+        // re-place it then too, or it keeps the X computed from its previous, narrower width and its
+        // right edge lands outside the header
+        trailing.SizeChanged += (_, _) => Layout();
         count.TextChanged += (_, _) => Layout();
         card._titleLabel.SizeChanged += (_, _) => Layout();
         Layout();
