@@ -128,6 +128,10 @@ public static class Widgets
                 foreach (Control control in _header.Controls.Cast<Control>().ToArray())
                 {
                     if (ReferenceEquals(control, _titleLabel) || !control.Visible) continue;
+                    // A widget on its own header line (PositionHeaderRow drops the filter row to y=30
+                    // when it does not fit beside the title) does not compete with the title for width;
+                    // counting it elided the title to "OP..." in a narrow card.
+                    if (control.Top >= 30) continue;
                     reserved += control.Width + control.Margin.Horizontal;
                 }
             }
