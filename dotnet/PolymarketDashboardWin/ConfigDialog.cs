@@ -769,6 +769,7 @@ public sealed class ConfigDialog : Form
             _store.WriteConfig(newConfig);
             _settings.Save(); // ui-* fields (minimize-to-tray) live in dashboard-settings.json
             Saved = true;
+            DialogResult = DialogResult.OK; // Close() alone reports Cancel to the caller
             Close();
         }
         catch (Exception ex)

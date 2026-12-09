@@ -2365,13 +2365,13 @@ public sealed class MainForm : Form
     {
         _config = _store.ReadConfig();
         using var dlg = new ConfigDialog(_config, _store, _settings);
-        if (dlg.ShowDialog(this) == DialogResult.OK && dlg.Saved)
-        {
-            _config = _store.ReadConfig();
-            // the settings dialog owns the minimize-to-tray checkbox too — apply it live
-            ApplyTraySetting(_settings.GetBool("minimize-to-tray", true));
-            SafeRefresh();
-        }
+        dlg.ShowDialog(this);
+        _config = _store.ReadConfig();
+        // the settings dialog owns the minimize-to-tray checkbox: re-read the saved preference
+        // and apply it now (the dialog's own Close() does not report DialogResult.OK, so the
+        // old `== DialogResult.OK && dlg.Saved` test never fired)
+        ApplyTraySetting(_settings.GetBool("minimize-to-tray", true));
+        if (dlg.Saved) SafeRefresh();
     }
 
     private void BrowseDataDir()
