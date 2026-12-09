@@ -162,6 +162,7 @@ class BotConfig:
     stale_quote_haircut_pct: float = 0.25
     resolution_checks_per_cycle: int = 20
     resolution_retry_hours: float = 6.0
+    held_resolution_retry_minutes: float = 60.0
     max_live_order_bankroll_pct: float = 0.25
     allow_unsafe_risk: bool = False
 
@@ -316,6 +317,7 @@ class BotConfig:
             stale_quote_haircut_pct=get("stale_quote_haircut_pct", 0.25),
             resolution_checks_per_cycle=get("resolution_checks_per_cycle", 20),
             resolution_retry_hours=get("resolution_retry_hours", 6.0),
+            held_resolution_retry_minutes=get("held_resolution_retry_minutes", 60.0),
             max_live_order_bankroll_pct=get("max_live_order_bankroll_pct", 0.25),
             allow_unsafe_risk=get("allow_unsafe_risk", False),
             max_position_pct=get("max_position_pct", 0.15),

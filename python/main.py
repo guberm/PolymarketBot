@@ -31,7 +31,11 @@ from trader import PaperTrader, LiveTrader
 from persistence import (
     append_estimate_evaluation,
     append_estimate_resolution,
+    append_settlement,
     append_trade,
+    clear_held_resolution_check,
+    defer_held_resolution_check,
+    get_due_held_resolution_checks,
     get_resolution_candidates,
     load_snapshot,
     save_snapshot,
@@ -453,22 +457,44 @@ def main():
                 p for p in portfolio.positions
                 if p.token_id not in prices or prices.get(p.token_id, 0) < 0.01
             ]
-            resolved_count = 0
-            held_resolutions = scanner.check_market_resolutions(
-                [pos.condition_id for pos in maybe_resolved]
+            # Same defer-and-retry discipline as the evaluation watchlist: a
+            # near-zero-priced position can sit unresolved for weeks, so only the
+            # positions whose check is due are asked about, oldest first and capped
+            # per cycle. The rest keep their turn for a later cycle.
+            due_held_ids = get_due_held_resolution_checks(
+                [p.condition_id for p in maybe_resolved],
+                config.data_dir,
+                config.resolution_checks_per_cycle,
             )
-            for pos in maybe_resolved:
+            due_held = set(due_held_ids)
+            to_check = [p for p in maybe_resolved if p.condition_id in due_held]
+            resolved_count = 0
+            if len(to_check) < len(maybe_resolved):
+                log.info(
+                    f"  Resolution checks deferred: {len(maybe_resolved) - len(to_check)} "
+                    f"of {len(maybe_resolved)} held positions on cooldown"
+                )
+            held_resolutions = scanner.check_market_resolutions(
+                [pos.condition_id for pos in to_check]
+            )
+            for pos in to_check:
                 resolution = held_resolutions.get(pos.condition_id)
                 if resolution is None:
+                    defer_held_resolution_check(
+                        pos.condition_id, config.data_dir, config.held_resolution_retry_minutes
+                    )
                     continue
                 won = (pos.side.value == resolution["winning_side"])
+                held_shares, entry_price, size_usd = pos.shares, pos.entry_price, pos.size_usd
                 pnl = portfolio.resolve_position(pos.condition_id, won)
+                clear_held_resolution_check(pos.condition_id, config.data_dir)
                 result = "WON" if won else "LOST"
+                payout = held_shares if won else 0.0
                 resolved_count += 1
                 color = GREEN if won else RED
                 log.info(
                     f"  RESOLVED ({result}): {pos.question[:50]}... "
-                    f"payout={'$%.2f' % (pos.shares if won else 0)}, PnL=${pnl:+.2f}"
+                    f"payout={'$%.2f' % payout}, PnL=${pnl:+.2f}"
                 )
                 if con:
                     print(f"[{ts()}]   {color}RESOLVED ({result}): {pos.question[:50]}... PnL=${pnl:+.2f}{RESET}")
@@ -488,6 +514,26 @@ def main():
                     exit_reason=f"resolved_{result.lower()}",
                 )
                 append_trade(trade, config.data_dir)
+                append_settlement(
+                    {
+                        "settlement_id": str(uuid4()),
+                        "condition_id": pos.condition_id,
+                        "question": pos.question,
+                        "side": pos.side.value,
+                        "winning_side": resolution["winning_side"],
+                        "won": won,
+                        "shares": held_shares,
+                        "entry_price": entry_price,
+                        "size_usd": size_usd,
+                        "settlement_price": 1.0 if won else 0.0,
+                        "payout_usd": payout,
+                        "pnl_usd": pnl,
+                        "timestamp": time.time(),
+                        "source": resolution.get("source", ""),
+                        "resolution_raw": resolution.get("raw", ""),
+                    },
+                    config.data_dir,
+                )
                 append_estimate_resolution(
                     pos.condition_id,
                     1.0 if resolution["winning_side"] == "YES" else 0.0,

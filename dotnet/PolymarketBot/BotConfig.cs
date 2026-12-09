@@ -125,6 +125,7 @@ public sealed class BotConfig
     public double StaleQuoteHaircutPct { get; init; } = 0.25;
     public int ResolutionChecksPerCycle { get; init; } = 20;
     public double ResolutionRetryHours { get; init; } = 6.0;
+    public double HeldResolutionRetryMinutes { get; init; } = 60.0;
     public double MaxLiveOrderBankrollPct { get; init; } = 0.25;
     public bool AllowUnsafeRisk { get; init; } = false;
 
@@ -286,6 +287,7 @@ public sealed class BotConfig
             StaleQuoteHaircutPct = double.Parse(Cfg("stale_quote_haircut_pct", "STALE_QUOTE_HAIRCUT_PCT", "0.25")),
             ResolutionChecksPerCycle = int.Parse(Cfg("resolution_checks_per_cycle", "RESOLUTION_CHECKS_PER_CYCLE", "20")),
             ResolutionRetryHours = double.Parse(Cfg("resolution_retry_hours", "RESOLUTION_RETRY_HOURS", "6")),
+            HeldResolutionRetryMinutes = double.Parse(Cfg("held_resolution_retry_minutes", "HELD_RESOLUTION_RETRY_MINUTES", "60")),
             MaxLiveOrderBankrollPct = double.Parse(Cfg("max_live_order_bankroll_pct", "MAX_LIVE_ORDER_BANKROLL_PCT", "0.25")),
             AllowUnsafeRisk = Cfg("allow_unsafe_risk", "ALLOW_UNSAFE_RISK", "false").Equals("true", StringComparison.OrdinalIgnoreCase),
             MaxPositionPct = double.Parse(Cfg("max_position_pct", "MAX_POSITION_PCT", "0.15")),

@@ -7,6 +7,9 @@ namespace PolymarketBot.Services;
 
 public sealed class MarketScanner
 {
+    /// <summary>Cap on the raw resolution payload kept in the settlement ledger.</summary>
+    public const int RawSnapshotLimit = 4000;
+
     private static readonly Dictionary<string, string[]> CategoryKeywords = new()
     {
         ["politics"] = ["president", "election", "congress", "senate", "governor", "vote", "party",
@@ -314,10 +317,19 @@ public sealed class MarketScanner
                     if (token.GetPropertyOrDefault("winner", false))
                     {
                         var outcome = token.GetPropertyOrDefault("outcome", "").ToUpperInvariant();
-                        if (outcome == "YES")
-                            return new Dictionary<string, string> { ["winning_side"] = "YES" };
-                        if (outcome == "NO")
-                            return new Dictionary<string, string> { ["winning_side"] = "NO" };
+                        if (outcome != "YES" && outcome != "NO")
+                            continue;
+
+                        // Carry the verdict together with the payload it came from
+                        // (capped) so the settlement ledger keeps its own evidence
+                        // instead of trusting the portfolio snapshot alone.
+                        return new Dictionary<string, string>
+                        {
+                            ["winning_side"] = outcome,
+                            ["source"] = url,
+                            ["checked_at"] = DateTimeOffset.UtcNow.ToUnixTimeSeconds().ToString(),
+                            ["raw"] = json.Length <= RawSnapshotLimit ? json : json[..RawSnapshotLimit],
+                        };
                     }
                 }
             }

@@ -10,6 +10,8 @@ public static class PersistenceService
     private const string TradesFile = "trades.jsonl";
     private const string EstimatesFile = "estimates.jsonl";
     private const string ResolutionWatchlistFile = "resolution-watchlist.json";
+    private const string HeldChecksFile = "held-resolution-checks.json";
+    private const string SettlementsFile = "settlements.jsonl";
 
     private static readonly JsonSerializerOptions JsonOpts = new()
     {
@@ -170,6 +172,92 @@ public static class PersistenceService
         foreach (var conditionId in removeIds)
             changed = watch.Remove(conditionId) || changed;
         if (changed) SaveResolutionWatchlist(watch, dataDir);
+    }
+
+    /// <summary>
+    /// Held positions get the same defer-and-retry discipline as the evaluation
+    /// watchlist. A near-zero-priced position can sit unresolved for weeks, and
+    /// re-asking the exchange for every such position on every cycle spends a
+    /// request per position per cycle for nothing. Only entries whose next check
+    /// is due come back, oldest request first and capped, so a book larger than
+    /// the cap still checks every position over successive cycles.
+    /// </summary>
+    public static List<string> GetDueHeldResolutionChecks(
+        IEnumerable<string> conditionIds, string dataDir, int limit)
+    {
+        var state = LoadHeldChecks(dataDir);
+        var now = NowSec();
+        return conditionIds
+            .Distinct()
+            .Select(id => (Id: id, Next: state.TryGetValue(id, out var item) ? item.NextCheckAt : 0.0))
+            .Where(entry => entry.Next <= now)
+            .OrderBy(entry => entry.Next)
+            .ThenBy(entry => entry.Id, StringComparer.Ordinal)
+            .Take(Math.Max(0, limit))
+            .Select(entry => entry.Id)
+            .ToList();
+    }
+
+    /// <summary>Push a held position's next resolution check out by <paramref name="minutes"/>.</summary>
+    public static void DeferHeldResolutionCheck(string conditionId, string dataDir, double minutes)
+    {
+        var state = LoadHeldChecks(dataDir);
+        var attempts = state.TryGetValue(conditionId, out var item) ? item.Attempts + 1 : 1;
+        state[conditionId] = new HeldCheckItem
+        {
+            ConditionId = conditionId,
+            Attempts = attempts,
+            NextCheckAt = NowSec() + Math.Max(.1, minutes) * 60,
+        };
+        SaveHeldChecks(state, dataDir);
+    }
+
+    /// <summary>Drop a held position's check state once the market resolved.</summary>
+    public static void ClearHeldResolutionCheck(string conditionId, string dataDir)
+    {
+        var state = LoadHeldChecks(dataDir);
+        if (state.Remove(conditionId)) SaveHeldChecks(state, dataDir);
+    }
+
+    /// <summary>
+    /// Append one settlement to the immutable ledger. The row carries both the
+    /// numbers that were credited and the exchange payload they came from.
+    /// </summary>
+    public static void AppendSettlement(SettlementRecord settlement, string dataDir)
+    {
+        Directory.CreateDirectory(dataDir);
+        var path = Path.Combine(dataDir, SettlementsFile);
+        File.AppendAllText(path, JsonSerializer.Serialize(settlement, JsonLineOpts) + Environment.NewLine);
+    }
+
+    private static Dictionary<string, HeldCheckItem> LoadHeldChecks(string dataDir)
+    {
+        var path = Path.Combine(dataDir, HeldChecksFile);
+        try
+        {
+            return File.Exists(path)
+                ? JsonSerializer.Deserialize<Dictionary<string, HeldCheckItem>>(File.ReadAllText(path), JsonOpts) ?? []
+                : [];
+        }
+        catch (Exception) { return []; }
+    }
+
+    private static void SaveHeldChecks(Dictionary<string, HeldCheckItem> state, string dataDir)
+    {
+        Directory.CreateDirectory(dataDir);
+        var path = Path.Combine(dataDir, HeldChecksFile);
+        var tmp = path + ".tmp";
+        File.WriteAllText(tmp, JsonSerializer.Serialize(state, JsonOpts));
+        File.Move(tmp, path, true);
+    }
+
+    private static double NowSec() => DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() / 1000.0;
+
+    private sealed class HeldCheckItem
+    {
+        public string ConditionId { get; init; } = "";
+        public int Attempts { get; set; }
+        public double NextCheckAt { get; set; }
     }
 
     private static void TrackResolution(MarketInfo market, string dataDir)

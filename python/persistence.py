@@ -13,6 +13,8 @@ _PORTFOLIO_FILE = "portfolio.json"
 _TRADES_FILE = "trades.jsonl"
 _ESTIMATES_FILE = "estimates.jsonl"
 _RESOLUTION_WATCHLIST_FILE = "resolution-watchlist.json"
+_HELD_CHECKS_FILE = "held-resolution-checks.json"
+_SETTLEMENTS_FILE = "settlements.jsonl"
 
 
 class _Encoder(json.JSONEncoder):
@@ -260,4 +262,81 @@ def _save_resolution_watchlist(watch: dict[str, dict], data_dir: str) -> None:
     tmp = path + ".tmp"
     with open(tmp, "w", encoding="utf-8") as stream:
         json.dump(watch, stream, indent=2, ensure_ascii=False)
+    os.replace(tmp, path)
+
+
+def get_due_held_resolution_checks(
+    condition_ids: list[str], data_dir: str, limit: int
+) -> list[str]:
+    """Held positions to ask about this cycle: the ones whose check is due.
+
+    A near-zero-priced position can sit unresolved for weeks, so asking the
+    exchange about every such position on every cycle spends a request per
+    position per cycle for nothing. Only due entries come back, oldest request
+    first and capped, so a book larger than the cap still visits every position
+    over successive cycles.
+    """
+    state = _load_held_checks(data_dir)
+    now = time.time()
+    unique: list[str] = []
+    seen: set[str] = set()
+    for condition_id in condition_ids:
+        if condition_id in seen:
+            continue
+        seen.add(condition_id)
+        unique.append(condition_id)
+    due = [(cid, state.get(cid, {}).get("next_check_at", 0.0)) for cid in unique]
+    due = [entry for entry in due if entry[1] <= now]
+    due.sort(key=lambda entry: (entry[1], entry[0]))
+    return [cid for cid, _ in due[: max(0, limit)]]
+
+
+def defer_held_resolution_check(condition_id: str, data_dir: str, minutes: float) -> None:
+    """Push a held position's next resolution check out by ``minutes``."""
+    state = _load_held_checks(data_dir)
+    attempts = int(state.get(condition_id, {}).get("attempts", 0)) + 1
+    state[condition_id] = {
+        "condition_id": condition_id,
+        "attempts": attempts,
+        "next_check_at": time.time() + max(0.1, minutes) * 60,
+    }
+    _save_held_checks(state, data_dir)
+
+
+def clear_held_resolution_check(condition_id: str, data_dir: str) -> None:
+    """Drop a held position's check state once the market resolved."""
+    state = _load_held_checks(data_dir)
+    if state.pop(condition_id, None) is not None:
+        _save_held_checks(state, data_dir)
+
+
+def append_settlement(settlement: dict, data_dir: str) -> None:
+    """Append one settlement to the immutable ledger.
+
+    The row carries both the numbers that were credited and the exchange payload
+    they came from, so the credit can be re-derived later without trusting the
+    portfolio snapshot alone.
+    """
+    os.makedirs(data_dir, exist_ok=True)
+    path = os.path.join(data_dir, _SETTLEMENTS_FILE)
+    with open(path, "a", encoding="utf-8") as stream:
+        stream.write(json.dumps(settlement) + "\n")
+
+
+def _load_held_checks(data_dir: str) -> dict[str, dict]:
+    path = os.path.join(data_dir, _HELD_CHECKS_FILE)
+    try:
+        with open(path, encoding="utf-8") as stream:
+            value = json.load(stream)
+            return value if isinstance(value, dict) else {}
+    except (FileNotFoundError, OSError, json.JSONDecodeError):
+        return {}
+
+
+def _save_held_checks(state: dict[str, dict], data_dir: str) -> None:
+    os.makedirs(data_dir, exist_ok=True)
+    path = os.path.join(data_dir, _HELD_CHECKS_FILE)
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as stream:
+        json.dump(state, stream, indent=2, ensure_ascii=False)
     os.replace(tmp, path)

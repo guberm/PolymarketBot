@@ -463,6 +463,59 @@ if (PersistenceService.GetResolutionCandidates(watchDir, 10).Count != 0)
     throw new Exception("Batched resolution watchlist update failed");
 Directory.Delete(watchDir, true);
 
+// Held-position resolution scheduling: ask only about the entries whose check is
+// due, oldest first and capped, and drop a deferred one until its next check.
+var heldDir = Path.Combine(Path.GetTempPath(), $"polymarket-held-{Guid.NewGuid()}");
+Directory.CreateDirectory(heldDir);
+var dueFresh = PersistenceService.GetDueHeldResolutionChecks(["a", "b", "c"], heldDir, 2);
+if (dueFresh.Count != 2 || dueFresh[0] != "a" || dueFresh[1] != "b")
+    throw new Exception($"Held resolution checks must be capped and ordered, got [{string.Join(",", dueFresh)}]");
+PersistenceService.DeferHeldResolutionCheck("a", heldDir, 60);
+var dueAfterDefer = PersistenceService.GetDueHeldResolutionChecks(["a", "b", "c"], heldDir, 10);
+if (dueAfterDefer.Contains("a"))
+    throw new Exception("A deferred held check must not be due before its next check");
+if (!dueAfterDefer.Contains("b") || !dueAfterDefer.Contains("c"))
+    throw new Exception("Held checks without state must stay due");
+using (var heldState = JsonDocument.Parse(File.ReadAllText(Path.Combine(heldDir, "held-resolution-checks.json"))))
+{
+    var entry = heldState.RootElement.GetProperty("a");
+    if (entry.GetProperty("attempts").GetInt32() != 1)
+        throw new Exception("Deferring a held check must count the attempt");
+    var remaining = entry.GetProperty("next_check_at").GetDouble() - DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() / 1000.0;
+    if (remaining is < 3590 or > 3610)
+        throw new Exception($"Deferred held check must land ~60 min out, got {remaining:F0}s");
+}
+PersistenceService.ClearHeldResolutionCheck("a", heldDir);
+if (!PersistenceService.GetDueHeldResolutionChecks(["a"], heldDir, 10).Contains("a"))
+    throw new Exception("Clearing a held check must make it due again");
+
+// The settlement ledger is append-only and keeps the numbers next to the payload
+// they came from.
+PersistenceService.AppendSettlement(new SettlementRecord
+{
+    SettlementId = "s-1", ConditionId = "c-1", Question = "Q?", Side = "NO", WinningSide = "NO",
+    Won = true, Shares = 5, EntryPrice = .2, SizeUsd = 1.0, SettlementPrice = 1.0,
+    PayoutUsd = 5, PnlUsd = 4, Timestamp = 123.5, Source = "test-source", ResolutionRaw = "{\"closed\":true}",
+}, heldDir);
+PersistenceService.AppendSettlement(new SettlementRecord { SettlementId = "s-2", ConditionId = "c-2" }, heldDir);
+var settlementLines = File.ReadAllLines(Path.Combine(heldDir, "settlements.jsonl"));
+if (settlementLines.Length != 2)
+    throw new Exception($"Settlement ledger must append one row per settlement, got {settlementLines.Length}");
+using (var settlement = JsonDocument.Parse(settlementLines[0]))
+{
+    var root = settlement.RootElement;
+    if (root.GetProperty("settlement_id").GetString() != "s-1" ||
+        root.GetProperty("condition_id").GetString() != "c-1" ||
+        root.GetProperty("winning_side").GetString() != "NO" ||
+        !root.GetProperty("won").GetBoolean() ||
+        root.GetProperty("source").GetString() != "test-source" ||
+        root.GetProperty("resolution_raw").GetString() != "{\"closed\":true}" ||
+        root.GetProperty("payout_usd").GetDouble() != 5 ||
+        root.GetProperty("pnl_usd").GetDouble() != 4)
+        throw new Exception("Settlement ledger row lost its evidence");
+}
+Directory.Delete(heldDir, true);
+
 var journalDir = Path.Combine(Path.GetTempPath(), $"polymarket-journal-{Guid.NewGuid()}");
 var journal = new OrderJournal(journalDir);
 var intentId = journal.Begin(new PendingOrderRecord { Kind = "BUY", ConditionId = "c", Side = "YES" });

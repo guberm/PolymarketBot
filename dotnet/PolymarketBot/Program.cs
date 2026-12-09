@@ -643,13 +643,31 @@ while (!cts.Token.IsCancellationRequested)
             .Where(p => !prices.ContainsKey(p.TokenId) ||
                         (prices.TryGetValue(p.TokenId, out var pr) && pr < 0.01))
             .ToList();
+        // Same defer-and-retry discipline as the evaluation watchlist: a
+        // near-zero-priced position can sit unresolved for weeks, so only the
+        // positions whose check is due are asked about, oldest first and capped
+        // per cycle. The rest keep their turn for a later cycle.
+        var dueHeldIds = PersistenceService.GetDueHeldResolutionChecks(
+            maybeResolved.Select(pos => pos.ConditionId), config.DataDir, config.ResolutionChecksPerCycle);
+        var dueHeldSet = dueHeldIds.ToHashSet();
+        var toCheck = maybeResolved.Where(pos => dueHeldSet.Contains(pos.ConditionId)).ToList();
         var resolvedCount = 0;
+        if (toCheck.Count < maybeResolved.Count)
+        {
+            log.LogInformation("  Resolution checks deferred: {Deferred} of {Total} held positions on cooldown",
+                maybeResolved.Count - toCheck.Count, maybeResolved.Count);
+        }
         var heldResolutions = await scanner.CheckMarketResolutionsAsync(
-            maybeResolved.Select(pos => pos.ConditionId), cts.Token);
-        foreach (var pos in maybeResolved)
+            toCheck.Select(pos => pos.ConditionId), cts.Token);
+        foreach (var pos in toCheck)
         {
             var resolution = heldResolutions.GetValueOrDefault(pos.ConditionId);
-            if (resolution is null) continue;
+            if (resolution is null)
+            {
+                PersistenceService.DeferHeldResolutionCheck(
+                    pos.ConditionId, config.DataDir, config.HeldResolutionRetryMinutes);
+                continue;
+            }
 
             var won = pos.Side.ToString() == resolution["winning_side"];
 
@@ -672,10 +690,14 @@ while (!cts.Token.IsCancellationRequested)
                 }
             }
 
+            var heldShares = pos.Shares;
+            var entryPrice = pos.EntryPrice;
+            var sizeUsd = pos.SizeUsd;
             var pnl = portfolio.ResolvePosition(pos.ConditionId, won);
             var result = won ? "WON" : "LOST";
-            var payoutAmt = won ? pos.Shares : 0.0;
+            var payoutAmt = won ? heldShares : 0.0;
             resolvedCount++;
+            PersistenceService.ClearHeldResolutionCheck(pos.ConditionId, config.DataDir);
 
             log.LogInformation("  RESOLVED ({Result}): {Question} payout=${Payout:F2}, PnL=${Pnl:+0.00;-0.00}",
                 result, Truncate(pos.Question, 50), payoutAmt, pnl);
@@ -701,6 +723,24 @@ while (!cts.Token.IsCancellationRequested)
                 ExitReason = $"resolved_{result.ToLowerInvariant()}",
             };
             PersistenceService.AppendTrade(resolveTrade, config.DataDir);
+            PersistenceService.AppendSettlement(new PolymarketBot.Models.SettlementRecord
+            {
+                SettlementId = Guid.NewGuid().ToString(),
+                ConditionId = pos.ConditionId,
+                Question = pos.Question,
+                Side = pos.Side.ToString(),
+                WinningSide = resolution.GetValueOrDefault("winning_side", ""),
+                Won = won,
+                Shares = heldShares,
+                EntryPrice = entryPrice,
+                SizeUsd = sizeUsd,
+                SettlementPrice = won ? 1.0 : 0.0,
+                PayoutUsd = payoutAmt,
+                PnlUsd = pnl,
+                Timestamp = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() / 1000.0,
+                Source = resolution.GetValueOrDefault("source", ""),
+                ResolutionRaw = resolution.GetValueOrDefault("raw", ""),
+            }, config.DataDir);
             PersistenceService.AppendEstimateResolution(
                 pos.ConditionId,
                 resolution["winning_side"] == "YES" ? 1.0 : 0.0,
@@ -1484,5 +1524,5 @@ internal static class Banner
 
 internal static class AppVersion
 {
-    public const string BotVersion = "1.11.2";
+    public const string BotVersion = "1.11.3";
 }

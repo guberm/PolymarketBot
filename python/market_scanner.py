@@ -15,6 +15,9 @@ from execution import BookLevel, ExecutionQuote, calculate_buy_quote, calculate_
 
 log = logging.getLogger("bot.scanner")
 
+# Cap on the raw resolution payload kept in the settlement ledger.
+RAW_SNAPSHOT_LIMIT = 4000
+
 # Keywords for rough category classification from event slugs/titles
 CATEGORY_KEYWORDS = {
     "politics": ["president", "election", "congress", "senate", "governor", "vote", "party",
@@ -258,10 +261,18 @@ class MarketScanner:
             for token in tokens:
                 if token.get("winner", False):
                     outcome = token.get("outcome", "").upper()
-                    if outcome == "YES":
-                        return {"winning_side": "YES"}
-                    elif outcome == "NO":
-                        return {"winning_side": "NO"}
+                    if outcome not in ("YES", "NO"):
+                        continue
+                    # Carry the verdict together with the payload it came from
+                    # (capped) so the settlement ledger keeps its own evidence
+                    # instead of trusting the portfolio snapshot alone.
+                    raw = json.dumps(data)
+                    return {
+                        "winning_side": outcome,
+                        "source": url,
+                        "checked_at": time.time(),
+                        "raw": raw[:RAW_SNAPSHOT_LIMIT],
+                    }
 
             # Market closed but no winner flagged yet
             return None

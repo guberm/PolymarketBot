@@ -71,6 +71,7 @@
   "stale_quote_haircut_pct": 0.25,
   "resolution_checks_per_cycle": 20,
   "resolution_retry_hours": 6,
+  "held_resolution_retry_minutes": 60,
 
   "____SECTION_KALSHI____": "── Optional Kalshi comparison (read-only, never affects trades) ───────",
 
