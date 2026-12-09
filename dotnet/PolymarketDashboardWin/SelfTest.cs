@@ -190,6 +190,31 @@ public static class SelfTest
         Check("FindBotRoot: resolved root exists or is empty",
             resolvedRoot.Length == 0 || Directory.Exists(resolvedRoot));
 
+        // ── minimize-to-tray preference (dashboard-settings.json) ──────
+        var probeDir = Path.Combine(Path.GetTempPath(), "pmb-selftest-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(probeDir);
+        try
+        {
+            var freshSettings = DashboardSettings.Load(probeDir);
+            Check("tray: default keeps minimize-to-tray on", freshSettings.GetBool("minimize-to-tray", true));
+            freshSettings.Set("minimize-to-tray", JsonSerializer.SerializeToNode(false));
+            freshSettings.Save();
+            var reloaded = DashboardSettings.Load(probeDir);
+            Check("tray: preference survives a restart", !reloaded.GetBool("minimize-to-tray", true));
+            var rawJson = File.ReadAllText(Path.Combine(probeDir, "dashboard-settings.json"));
+            Check("tray: stored as a plain kebab-case key",
+                rawJson.Contains("\"minimize-to-tray\"") && rawJson.Contains("false"));
+        }
+        finally
+        {
+            try { Directory.Delete(probeDir, true); } catch { /* temp dir */ }
+        }
+
+        // ── single-instance slot (throwaway names — never the app's own) ──
+        var slot = @"Local\pmb-selftest-" + Guid.NewGuid().ToString("N");
+        Check("singleInstance: first launch owns the slot", SingleInstance.TryAcquire(slot + ".mx", slot + ".ev"));
+        Check("singleInstance: second launch is refused", !SingleInstance.TryAcquire(slot + ".mx", slot + ".ev"));
+
         Console.WriteLine($"\n{_passed} passed, {_failures.Count} failed");
         if (_failures.Count > 0)
         {

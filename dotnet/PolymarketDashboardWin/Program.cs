@@ -60,7 +60,16 @@ internal static class Program
             return SafeRun("layout-audit", () => RunLayoutAudit(outDir, auditSize));
         }
 
+        // One dashboard per session: a second launch just shows the running one (restoring it
+        // from the tray) instead of opening a duplicate window over the same data files.
+        if (!SingleInstance.TryAcquire())
+        {
+            SingleInstance.SignalExisting();
+            return 0;
+        }
+
         Application.Run(new MainForm());
+        SingleInstance.Release();
         return 0;
     }
 

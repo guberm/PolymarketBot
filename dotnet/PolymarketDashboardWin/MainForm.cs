@@ -102,6 +102,9 @@ public sealed class MainForm : Form
     private readonly List<Action> _restyle = new();
     private readonly List<Action> _retranslate = new();
     private readonly HashSet<string> _hiddenTiles = new(StringComparer.Ordinal);
+    /// <summary>Minimize-to-tray preference (dashboard-settings.json `minimize-to-tray`,
+    /// checkbox in ⚙ Настройки). Off = the window minimizes to the taskbar as usual.</summary>
+    private bool _minimizeToTray = true;
 
     public MainForm()
     {
@@ -141,6 +144,7 @@ public sealed class MainForm : Form
         _historyMode = _settings.GetStr("history-mode", "equity");
         I18n.Lang = _settings.GetStr("lang") ?? _settings.GetStr("language", "ru");
         Theme.Apply(_settings.GetStr("theme", "dark") == "light");
+        _minimizeToTray = _settings.GetBool("minimize-to-tray", true);
         _autoscroll.Text = I18n.T("autoScroll");
 
         BuildHeader();
@@ -183,6 +187,12 @@ public sealed class MainForm : Form
             LogWindowState("load");
             _providerList.Resize += (_, _) => LayoutProviderRows();
             ClampToScreen();
+            // a second launch of the exe asks this instance to come back from the tray
+            // (the listener runs on a background thread, so marshal to the UI thread)
+            SingleInstance.Listen(() =>
+            {
+                try { BeginInvoke(RestoreFromTray); } catch { /* shutting down */ }
+            });
             Microsoft.Win32.SystemEvents.DisplaySettingsChanged += (_, _) => ClampToScreen();
             // кламп только по завершении перемещения/ресайза — иначе он дерётся с драгом
             ResizeEnd += (_, _) => ClampToScreen();
@@ -2357,6 +2367,8 @@ public sealed class MainForm : Form
         if (dlg.ShowDialog(this) == DialogResult.OK && dlg.Saved)
         {
             _config = _store.ReadConfig();
+            // the settings dialog owns the minimize-to-tray checkbox too — apply it live
+            ApplyTraySetting(_settings.GetBool("minimize-to-tray", true));
             SafeRefresh();
         }
     }
@@ -2439,33 +2451,60 @@ public sealed class MainForm : Form
         _tray = new NotifyIcon
         {
             Icon = Icon,
-            Text = "Polymarket Bot Dashboard",
-            Visible = true,
+            Text = I18n.T("trayTitle"),
+            Visible = _minimizeToTray,
         };
+        // a tray-only app needs its own way back and its own way out
+        var menu = new ContextMenuStrip { BackColor = Theme.Bg3, ForeColor = Theme.Text, ShowImageMargin = false };
+        var showItem = new ToolStripMenuItem(I18n.T("trayShow"));
+        showItem.Click += (_, _) => RestoreFromTray();
+        var exitItem = new ToolStripMenuItem(I18n.T("trayExit"));
+        exitItem.Click += (_, _) => Close();
+        menu.Items.Add(showItem);
+        menu.Items.Add(new ToolStripSeparator());
+        menu.Items.Add(exitItem);
+        menu.Opening += (_, _) =>
+        {
+            showItem.Text = I18n.T("trayShow");
+            exitItem.Text = I18n.T("trayExit");
+        };
+        _tray.ContextMenuStrip = menu;
         _tray.MouseClick += (_, e) =>
         {
-            if (e.Button == MouseButtons.Left)
-            {
-                Show();
-                WindowState = FormWindowState.Normal;
-                Activate();
-            }
+            if (e.Button == MouseButtons.Left) RestoreFromTray();
         };
+        _tray.DoubleClick += (_, _) => RestoreFromTray();
         _tray.Disposed += (_, _) => _tray = null;
         Resize += (_, _) =>
         {
-            if (WindowState == FormWindowState.Minimized && Visible)
-            {
-                Hide();
-                if (!_trayHintShown)
-                {
-                    _trayHintShown = true;
-                    _tray?.ShowBalloonTip(2500, "Polymarket Bot Dashboard", I18n.Lang == "ru"
-                        ? "Приложение свёрнуто в трей. Клик по иконке — открыть."
-                        : "Minimized to tray. Click the icon to reopen.", ToolTipIcon.Info);
-                }
-            }
+            // only when the user asked for it: otherwise the window minimizes to the taskbar
+            if (!_minimizeToTray) return;
+            if (WindowState != FormWindowState.Minimized || !Visible) return;
+            Hide();
+            if (_trayHintShown) return;
+            _trayHintShown = true;
+            _tray?.ShowBalloonTip(2500, I18n.T("trayTitle"), I18n.T("trayHint"), ToolTipIcon.Info);
         };
+    }
+
+    /// <summary>Bring the window back from the tray (click on the icon, tray menu, or a second
+    /// launch of the exe). Safe to call from any state.</summary>
+    private void RestoreFromTray()
+    {
+        if (!Visible) Show();
+        if (WindowState == FormWindowState.Minimized) WindowState = FormWindowState.Normal;
+        Activate();
+        BringToFront();
+    }
+
+    /// <summary>Apply the `minimize-to-tray` preference (settings checkbox) without a restart.</summary>
+    private void ApplyTraySetting(bool minimizeToTray)
+    {
+        _minimizeToTray = minimizeToTray;
+        if (_tray is not null) _tray.Visible = minimizeToTray;
+        // unchecking it while the window sits in the tray must bring the window back,
+        // otherwise the UI would be unreachable
+        if (!minimizeToTray && !Visible) RestoreFromTray();
     }
 
     private const int WM_EXITSIZEMOVE = 0x0232;

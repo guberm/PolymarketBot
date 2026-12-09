@@ -183,6 +183,9 @@ public sealed class ConfigDialog : Form
         new("RESEARCH JUDGE", "ИССЛЕДОВАТЕЛЬ", F(
             new FieldDef("research_judge_enabled", "Research Judge Enabled", "Судья новостей перед сделкой", "bool", Default: "true"),
             new FieldDef("research_max_news", "Max News Headlines", "Максимум новостей", "number", 1))),
+        // dashboard-UI preferences: these land in dashboard-settings.json, NOT in the bot config
+        new("DASHBOARD (UI)", "ДАШБОРД (ИНТЕРФЕЙС)", F(
+            new FieldDef("minimize-to-tray", "Minimize to Tray", "Сворачивать в трей", "ui-bool", Default: "true"))),
     ];
 
     public static readonly Dictionary<string, string> ProviderNames = DashboardModel.ProviderNames;
@@ -389,6 +392,23 @@ public sealed class ConfigDialog : Form
                     Location = new Point(340 - 22 - Theme.PadS, Theme.PadXs + 2),
                     Size = new Size(20, 20),
                     Checked = BoolVal(f),
+                };
+                cb.Tag = "side";
+                Theme.Style(cb);
+                group.Controls.Add(cb);
+                _inputs[f.Key] = cb;
+                return group;
+            }
+            case "ui-bool":
+            {
+                // dashboard-settings.json value (UI preference), not a bot-config key
+                group.Height = 36;
+                var cb = new DarkControls.DarkToggle
+                {
+                    Text = "",
+                    Location = new Point(340 - 22 - Theme.PadS, Theme.PadXs + 2),
+                    Size = new Size(20, 20),
+                    Checked = UiBoolVal(f),
                 };
                 cb.Tag = "side";
                 Theme.Style(cb);
@@ -658,6 +678,10 @@ public sealed class ConfigDialog : Form
                (el.ValueKind == JsonValueKind.String && string.Equals(el.GetString(), "true", StringComparison.OrdinalIgnoreCase));
     }
 
+    /// <summary>Reads a dashboard-settings.json preference (the `ui-*` field types), whose
+    /// default lives in the FieldDef and whose source is the settings file, not the config.</summary>
+    private bool UiBoolVal(FieldDef f) => _settings.GetBool(f.Key, f.Default is null || f.Default != "false");
+
     private void ApplyNetworkVisibility()
     {
         var mode = _inputs.TryGetValue("network_mode", out var c) && c is DarkControls.DarkCombo cb
@@ -681,6 +705,10 @@ public sealed class ConfigDialog : Form
             if (!_inputs.TryGetValue(def.Key, out var input)) continue;
             switch (input)
             {
+                case DarkControls.DarkToggle dt when def.Type == "ui-bool":
+                    // UI preference → dashboard-settings.json (saved below), never the bot config
+                    _settings.Set(def.Key, JsonSerializer.SerializeToNode(dt.Checked));
+                    break;
                 case DarkControls.DarkToggle dt:
                     newConfig[def.Key] = dt.Checked;
                     break;
@@ -739,6 +767,7 @@ public sealed class ConfigDialog : Form
         try
         {
             _store.WriteConfig(newConfig);
+            _settings.Save(); // ui-* fields (minimize-to-tray) live in dashboard-settings.json
             Saved = true;
             Close();
         }
