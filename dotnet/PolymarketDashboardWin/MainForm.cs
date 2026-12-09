@@ -185,6 +185,7 @@ public sealed class MainForm : Form
             Theme.ApplyScrollbars(this);
             EnableDoubleBuffer(this);
             LogWindowState("load");
+            LogWindowState(_minimizeToTray ? "tray:on" : "tray:off");
             _providerList.Resize += (_, _) => LayoutProviderRows();
             ClampToScreen();
             // a second launch of the exe asks this instance to come back from the tray
@@ -2481,6 +2482,7 @@ public sealed class MainForm : Form
             if (!_minimizeToTray) return;
             if (WindowState != FormWindowState.Minimized || !Visible) return;
             Hide();
+            LogWindowState("tray:hide");
             if (_trayHintShown) return;
             _trayHintShown = true;
             _tray?.ShowBalloonTip(2500, I18n.T("trayTitle"), I18n.T("trayHint"), ToolTipIcon.Info);
@@ -2495,6 +2497,7 @@ public sealed class MainForm : Form
         if (WindowState == FormWindowState.Minimized) WindowState = FormWindowState.Normal;
         Activate();
         BringToFront();
+        LogWindowState("tray:restore");
     }
 
     /// <summary>Apply the `minimize-to-tray` preference (settings checkbox) without a restart.</summary>
