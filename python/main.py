@@ -19,6 +19,7 @@ from datetime import datetime, timezone
 from uuid import uuid4
 
 from config import BOT_VERSION, BotConfig
+from baseline_gate import BaselineGate
 from logger_setup import setup_logging
 from market_scanner import MarketScanner
 from estimator import Estimator
@@ -162,6 +163,7 @@ def main():
         log.error(f"Another bot instance owns {instance_lock.path}; refusing to start")
         return 2
     atexit.register(instance_lock.release)
+    baseline_gate = BaselineGate(config.data_dir, log)
 
     mode = "LIVE" if config.live_trading else "PAPER"
     log.info("=" * 60)
@@ -347,6 +349,10 @@ def main():
             notifier.notify_daily_reset(portfolio)
 
         log.info(f"--- Cycle {cycle} ---")
+        # Compare closed trades with a random entry of the same month before adding more.
+        baseline_gate.evaluate(
+            datetime.now(timezone.utc).timestamp(), getattr(config, "taker_fee_rate", 0.0)
+        )
         estimator.reset_cycle()
         cycle_api_cost_start = portfolio.total_api_cost
 
@@ -793,6 +799,12 @@ def main():
                 if con:
                     print(f"[{ts()}] SCAN: fetching markets...")
                 markets = scanner.scan()
+                # Keep one observed YES path per market for the baseline comparison.
+                scanned_at = datetime.now(timezone.utc).timestamp()
+                for scanned_market in markets:
+                    baseline_gate.record_price(
+                        scanned_market.condition_id, scanned_market.outcome_yes_price, scanned_at
+                    )
                 eligible = markets[:config.markets_per_cycle]
                 if kalshi_shadow:
                     kalshi_shadow.refresh()
@@ -1063,6 +1075,24 @@ def main():
                         notifier.notify_buy_fail(market, signal_obj,
                                                  f"research judge DENY: {verdict.reason}")
                         continue
+
+                # Baseline gate: the closed trades are no better than a random entry
+                if baseline_gate.blocked:
+                    log.info(
+                        f"  [{i}/{len(eligible)}] SKIP (baseline gate): {baseline_gate.reason}"
+                    )
+                    if con:
+                        print(f"[{ts()}]   [{i:>2}/{len(eligible)}] -> {YELLOW}NO EDGE OVER RANDOM{RESET}")
+                    append_estimate_evaluation(
+                        market, estimate, config.data_dir,
+                        "multi" if config.multi_provider else config.ai_provider,
+                        "skip", "baseline_gate", signal_obj, kalshi_reference, False,
+                        run_id=run_id, cycle_id=f"{run_id}:{cycle}",
+                        wallet_flow_reference=wallet_flow_reference,
+                    )
+                    notifier.notify_buy_fail(market, signal_obj,
+                                             f"blocked: baseline gate - {baseline_gate.reason}")
+                    continue
 
                 # Execute
                 log.info(
