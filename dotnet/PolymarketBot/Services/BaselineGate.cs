@@ -54,18 +54,28 @@ public sealed class BaselineGate
         {
             var trips = LoadTrips(nowSeconds);
             var history = LoadHistory(nowSeconds);
-            var (botMean, randomMean, count, pairedDiff, meanFeeUsd) = Compare(trips, history, roundTripFeeRate);
-            if (count < _minTrips)
+            var (botMean, randomMean, pairedCount, pairedDiff, meanFeeUsd) = Compare(trips, history, roundTripFeeRate);
+            if (trips.Count < _minTrips)
             {
                 Blocked = false;
-                Reason = $"only {count} paired closed trades in {_windowDays:F0}d (need {_minTrips})";
+                Reason = $"only {trips.Count} closed trades in {_windowDays:F0}d (need {_minTrips})";
                 _log.LogInformation("Baseline gate: {Reason}", Reason);
+                return;
+            }
+
+            // Too few priced trips cannot prove an edge over a random entry, and a sample
+            // that cannot be compared must not unlock live entries.
+            if (pairedCount < _minTrips)
+            {
+                Blocked = true;
+                Reason = $"only {pairedCount} of {trips.Count} closed trades have a price path (need {_minTrips}) - cannot prove an edge over random entry";
+                _log.LogWarning("BASELINE GATE: {Reason}; new live entries blocked", Reason);
                 return;
             }
 
             Blocked = ShouldBlock(botMean, pairedDiff, meanFeeUsd);
             Reason = string.Create(CultureInfo.InvariantCulture,
-                $"bot {botMean:+0.000;-0.000} vs random {randomMean:+0.000;-0.000} USD/trade, paired {pairedDiff:+0.000;-0.000} vs fee ${meanFeeUsd:0.00} over {count} paired trips");
+                $"bot {botMean:+0.000;-0.000} vs random {randomMean:+0.000;-0.000} USD/trade, paired {pairedDiff:+0.000;-0.000} vs fee ${meanFeeUsd:0.00} over {pairedCount} paired trips");
             if (Blocked)
                 _log.LogWarning("BASELINE GATE: no net edge over random entry — {Reason}; new live entries blocked", Reason);
             else
