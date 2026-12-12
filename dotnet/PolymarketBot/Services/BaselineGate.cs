@@ -16,7 +16,7 @@ public sealed class BaselineGate
     public const int PriceHistoryRetentionDays = 45;
 
     public sealed record Trip(
-        string ConditionId, double EntryTs, double HoldSeconds, double EntryPrice,
+        string ConditionId, string Side, double EntryTs, double HoldSeconds, double EntryPrice,
         double ExitPrice, double Shares, double SizeUsd, double ExitTs);
 
     private readonly string _dataDir;
@@ -48,28 +48,28 @@ public sealed class BaselineGate
         catch (Exception ex) { _log.LogDebug("Price history not written: {Err}", ex.Message); }
     }
 
-    public void Evaluate(double nowSeconds)
+    public void Evaluate(double nowSeconds, double roundTripFeeRate = 0)
     {
         try
         {
             var trips = LoadTrips(nowSeconds);
             var history = LoadHistory(nowSeconds);
-            var (botMean, randomMean, count) = Compare(trips, history);
+            var (botMean, randomMean, count, pairedDiff, meanFeeUsd) = Compare(trips, history, roundTripFeeRate);
             if (count < _minTrips)
             {
                 Blocked = false;
-                Reason = $"only {count} closed trades in {_windowDays:F0}d (need {_minTrips})";
+                Reason = $"only {count} paired closed trades in {_windowDays:F0}d (need {_minTrips})";
                 _log.LogInformation("Baseline gate: {Reason}", Reason);
                 return;
             }
 
-            Blocked = botMean <= randomMean;
+            Blocked = ShouldBlock(botMean, pairedDiff, meanFeeUsd);
             Reason = string.Create(CultureInfo.InvariantCulture,
-                $"bot {botMean:+0.000;-0.000} vs random {randomMean:+0.000;-0.000} USD/trade over {count} trips");
+                $"bot {botMean:+0.000;-0.000} vs random {randomMean:+0.000;-0.000} USD/trade, paired {pairedDiff:+0.000;-0.000} vs fee ${meanFeeUsd:0.00} over {count} paired trips");
             if (Blocked)
-                _log.LogWarning("BASELINE GATE: no edge over random entry — {Reason}; new live entries blocked", Reason);
+                _log.LogWarning("BASELINE GATE: no net edge over random entry — {Reason}; new live entries blocked", Reason);
             else
-                _log.LogInformation("Baseline gate: edge over random entry — {Reason}", Reason);
+                _log.LogInformation("Baseline gate: net edge over random entry after fees — {Reason}", Reason);
         }
         catch (Exception ex)
         {
@@ -78,6 +78,13 @@ public sealed class BaselineGate
             _log.LogWarning("Baseline gate error, continuing: {Err}", ex.Message);
         }
     }
+
+    /// <summary>
+    /// A trip is only worth repeating when it beat a random entry on the SAME price path
+    /// (paired, side-corrected) and its mean PnL still clears the round-trip taker fee.
+    /// </summary>
+    public static bool ShouldBlock(double botMean, double pairedDiff, double meanFeeUsd) =>
+        pairedDiff <= 0 || botMean <= meanFeeUsd + 1e-9;
 
     private List<Trip> LoadTrips(double nowSeconds)
     {
@@ -109,7 +116,7 @@ public sealed class BaselineGate
             {
                 // Prices in the journal are the price of the side held, so the PnL of a
                 // NO position is (exit - entry) x shares, exactly like a YES one.
-                trips.Add(new Trip(cid, entry.Ts, ts - entry.Ts, entry.Price, price,
+                trips.Add(new Trip(cid, side, entry.Ts, ts - entry.Ts, entry.Price, price,
                     Math.Min(entry.Shares, shares), entry.Size, ts));
             }
         }
@@ -144,18 +151,19 @@ public sealed class BaselineGate
     /// the same holding time, inside the same calendar month. Pure and deterministic
     /// for a given seed, so the self-test can pin it.
     /// </summary>
-    public static (double BotMean, double RandomMean, int Count) Compare(
+    public static (double BotMean, double RandomMean, int Count, double PairedDiff, double MeanFeeUsd) Compare(
         IReadOnlyList<Trip> trips,
         IReadOnlyDictionary<string, List<(double Ts, double Price)>> history,
+        double roundTripFeeRate = 0,
         int samples = 10, int seed = 7)
     {
-        if (trips.Count == 0) return (0, 0, 0);
+        if (trips.Count == 0) return (0, 0, 0, 0, 0);
         var rng = new Random(seed);
         var bot = new List<double>();
         var random = new List<double>();
+        var fees = new List<double>();
         foreach (var trip in trips)
         {
-            bot.Add((trip.ExitPrice - trip.EntryPrice) * trip.Shares);
             if (!history.TryGetValue(trip.ConditionId, out var path) || path.Count < 2) continue;
             var month = DateTimeOffset.FromUnixTimeSeconds((long)trip.EntryTs);
             var monthStart = new DateTimeOffset(month.Year, month.Month, 1, 0, 0, 0, TimeSpan.Zero).ToUnixTimeSeconds();
@@ -168,11 +176,21 @@ public sealed class BaselineGate
                 var pIn = PriceAt(path, start);
                 var pOut = PriceAt(path, exit);
                 if (pIn is null || pOut is null) continue;
-                picks.Add((pOut.Value - pIn.Value) * trip.Shares);
+                picks.Add(pOut.Value - pIn.Value);
             }
-            if (picks.Count > 0) random.Add(picks.Average());
+            if (picks.Count == 0) continue;
+            // The recorded path is the YES price, while the journal prices the side held.
+            // A NO trip gains when YES falls, so the random move is flipped for NO before
+            // the two are averaged together; only the same trips enter both means.
+            var sign = string.Equals(trip.Side, "NO", StringComparison.OrdinalIgnoreCase) ? -1.0 : 1.0;
+            bot.Add((trip.ExitPrice - trip.EntryPrice) * trip.Shares);
+            random.Add(sign * picks.Average() * trip.Shares);
+            fees.Add(roundTripFeeRate * trip.SizeUsd);
         }
-        return (bot.Average(), random.Count > 0 ? random.Average() : 0, trips.Count);
+        if (bot.Count == 0) return (0, 0, 0, 0, 0);
+        var paired = new List<double>(bot.Count);
+        for (var i = 0; i < bot.Count; i++) paired.Add(bot[i] - random[i]);
+        return (bot.Average(), random.Average(), bot.Count, paired.Average(), fees.Average());
     }
 
     private static double? PriceAt(List<(double Ts, double Price)> path, double ts)

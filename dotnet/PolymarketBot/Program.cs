@@ -521,7 +521,9 @@ while (!cts.Token.IsCancellationRequested)
 
     log.LogInformation("--- Cycle {Cycle} ---", cycle);
     // Compare closed trades with a random entry of the same month before adding more.
-    baselineGate.Evaluate(DateTimeOffset.UtcNow.ToUnixTimeSeconds());
+    // The round-trip taker fee is charged against the same journal sizes, so a mean
+    // edge that cannot pay it does not count as an edge.
+    baselineGate.Evaluate(DateTimeOffset.UtcNow.ToUnixTimeSeconds(), 2.0 * ClobApiClient.FeeRate);
     estimator.ResetCycle();
     var cycleApiCostStart = portfolio.TotalApiCost;
 
@@ -1524,5 +1526,5 @@ internal static class Banner
 
 internal static class AppVersion
 {
-    public const string BotVersion = "1.11.12";
+    public const string BotVersion = "1.11.13";
 }

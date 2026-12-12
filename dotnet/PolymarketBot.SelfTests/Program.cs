@@ -143,23 +143,60 @@ if (feePortfolio.EffectiveMinEdge < config.MinEdge - 1e-12)
 if (feePortfolio.EffectiveMinEdge < 2.0 * ClobApiClient.FeeRate + 0.005 - 1e-12)
     throw new Exception("EffectiveMinEdge must cover the round-trip taker fee");
 
-// Baseline gate: the bot's PnL over a trip must be priced from the journal, and a
-// random entry on the same path in the same month must never be assumed positive.
+// Baseline gate: the bot's PnL over a trip must be priced from the journal, a random
+// entry must be taken on the SAME side path, and only trips that own a price path may
+// enter either mean, so the two averages describe the same trades.
 var gateHistory = new Dictionary<string, List<(double Ts, double Price)>>
 {
-    ["g"] = Enumerable.Range(0, 30).Select(i => (1_700_000_000.0 + i * 3600.0, 0.30 + 0.001 * (i % 5))).ToList(),
+    // Every hour of November 2023, so every random entry in the month has a price.
+    ["g"] = Enumerable.Range(0, 720).Select(i => (1_698_796_800.0 + i * 3600.0, 0.30 + 0.001 * (i % 5))).ToList(),
+    ["rise"] = Enumerable.Range(0, 720).Select(i => (1_698_796_800.0 + i * 3600.0, 0.20 + 0.0005 * i)).ToList(),
 };
 var gateTrips = new List<BaselineGate.Trip>
 {
-    new("g", 1_700_000_100.0, 7200, 0.30, 0.32, 10, 3, 1_700_007_300.0),
+    new("g", "YES", 1_700_000_100.0, 7200, 0.30, 0.32, 10, 3, 1_700_007_300.0),
 };
-var (gateBotMean, gateRandomMean, gateCount) = BaselineGate.Compare(gateTrips, gateHistory);
+var (gateBotMean, gateRandomMean, gateCount, _, gateFee) = BaselineGate.Compare(gateTrips, gateHistory, 0.0864);
 if (gateCount != 1 || Math.Abs(gateBotMean - 0.2) > 1e-9)
     throw new Exception($"BaselineGate must price the trip as (0.32-0.30)*10 = 0.2, got {gateBotMean} x {gateCount}");
 if (double.IsNaN(gateRandomMean))
     throw new Exception("BaselineGate random mean must stay a number when the path is short");
+if (Math.Abs(gateFee - 0.0864 * 3) > 1e-9)
+    throw new Exception($"BaselineGate must price the round-trip fee on the journal size, got {gateFee}");
 if (BaselineGate.Compare(Array.Empty<BaselineGate.Trip>(), gateHistory).Count != 0)
     throw new Exception("BaselineGate must report zero trips for an empty journal");
+
+// A NO trip gains when YES falls, so its random entry must be flipped onto the NO side;
+// pricing it off the raw YES move read a losing path as a profitable baseline.
+var noTrips = new List<BaselineGate.Trip>
+{
+    new("rise", "NO", 1_700_000_100.0, 7200, 0.80, 0.70, 10, 3, 1_700_007_300.0),
+};
+var (noBot, noRandom, noCount, _, _) = BaselineGate.Compare(noTrips, gateHistory);
+if (noCount != 1 || Math.Abs(noBot + 1.0) > 1e-9)
+    throw new Exception($"NO trip must price as (0.70-0.80)*10 = -1.0, got {noBot} x {noCount}");
+if (noRandom >= 0)
+    throw new Exception($"NO random baseline must follow the NO side, got {noRandom} on a rising YES path");
+
+// A trip with no recorded path cannot be benchmarked, so it must leave both means alone.
+var mixedTrips = new List<BaselineGate.Trip>
+{
+    new("g", "YES", 1_700_000_100.0, 7200, 0.30, 0.32, 10, 3, 1_700_007_300.0),
+    new("nohist", "YES", 1_700_000_100.0, 7200, 0.40, 0.90, 100, 30, 1_700_007_300.0),
+};
+var (mixedBot, _, mixedCount, _, _) = BaselineGate.Compare(mixedTrips, gateHistory);
+if (mixedCount != 1 || Math.Abs(mixedBot - 0.2) > 1e-9)
+    throw new Exception($"a trip without a price path must not enter the bot mean, got {mixedBot} x {mixedCount}");
+
+// Blocking needs BOTH a paired win over the random entry AND an edge above the fee.
+if (!BaselineGate.ShouldBlock(0.052, 0.020, 0.31))
+    throw new Exception("an edge below the round-trip fee must stay blocked");
+if (!BaselineGate.ShouldBlock(0.310, 0.020, 0.31))
+    throw new Exception("an edge equal to the round-trip fee must block on the boundary");
+if (!BaselineGate.ShouldBlock(0.400, -1e-9, 0.05))
+    throw new Exception("a trip worse than its own random entry must block");
+if (BaselineGate.ShouldBlock(0.400, 0.020, 0.31))
+    throw new Exception("an edge above the fee along the same path must pass");
 
 
 // Calibration weights must not be fitted on the newest slice of the journal: with
