@@ -198,6 +198,24 @@ if (!BaselineGate.ShouldBlock(0.400, -1e-9, 0.05))
 if (BaselineGate.ShouldBlock(0.400, 0.020, 0.31))
     throw new Exception("an edge above the fee along the same path must pass");
 
+// A journal whose trips mostly have no price path cannot prove an edge over random
+// entry, so the gate must keep entries blocked rather than fail open on the subset.
+var gateDir = Path.Combine(Path.GetTempPath(), "hermes-gate-" + Guid.NewGuid().ToString("N"));
+Directory.CreateDirectory(gateDir);
+var gateNow = 1_700_000_000.0;
+var gateJournal = new List<string>();
+for (var i = 0; i < 2; i++)
+{
+    gateJournal.Add("{\"condition_id\":\"m" + i + "\",\"side\":\"NO\",\"action\":\"BUY\",\"price\":0.4,\"shares\":10,\"size_usd\":4,\"timestamp\":" + (gateNow - 7200) + "}");
+    gateJournal.Add("{\"condition_id\":\"m" + i + "\",\"side\":\"NO\",\"action\":\"SELL\",\"price\":0.3,\"shares\":10,\"size_usd\":3,\"timestamp\":" + (gateNow - 3600) + "}");
+}
+File.WriteAllLines(Path.Combine(gateDir, "trades.jsonl"), gateJournal);
+var fewPairedGate = new BaselineGate(gateDir, loggerFactory.CreateLogger<BaselineGate>(), minTrips: 2);
+fewPairedGate.Evaluate(gateNow, 0.0864);
+if (!fewPairedGate.Blocked || !fewPairedGate.Reason.Contains("price path"))
+    throw new Exception($"a journal without price paths must stay blocked, got {fewPairedGate.Blocked} / {fewPairedGate.Reason}");
+Directory.Delete(gateDir, true);
+
 
 // Calibration weights must not be fitted on the newest slice of the journal: with
 // 10 records and a 20% holdout only 8 may reach the weights.
