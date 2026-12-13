@@ -58,7 +58,11 @@ public sealed class PaperTrader : ITrader
         var pos = exitSignal.Position;
         if (!pos.BookDepthComplete || pos.LiquidationLimitPrice <= 0)
             return Task.FromResult<Trade?>(null);
+        var matchedEntryPrice = pos.EntryPrice;
+        var matchedShares = pos.Shares;
         var pnl = portfolio.ClosePosition(pos.ConditionId, exitSignal.CurrentPrice);
+        // Paper fills pay no fee, so gross and net are equal and the fee fields stay zero.
+        var trip = TripEconomics.Compute(matchedEntryPrice, exitSignal.CurrentPrice, matchedShares, 0);
 
         var trade = new Trade
         {
@@ -76,6 +80,10 @@ public sealed class PaperTrader : ITrader
             ExitReason = exitSignal.ExitReason,
             QuotedVwap = exitSignal.CurrentPrice,
             FillStatus = "MATCHED",
+            MatchedEntryPrice = matchedEntryPrice,
+            GrossPnlUsd = trip.GrossPnlUsd,
+            NetPnlUsd = trip.NetPnlUsd,
+            PnlKnown = true,
         };
 
         return Task.FromResult<Trade?>(trade);

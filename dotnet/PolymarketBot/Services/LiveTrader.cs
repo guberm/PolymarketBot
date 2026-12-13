@@ -554,6 +554,7 @@ public sealed class LiveTrader : ITrader
         _journal.Filled(intentId, fill.Value);
 
         var actualFillPrice = fill.Value.Price;
+        var matchedEntryPrice = pos.EntryPrice;
         var pnl = portfolio.ReducePosition(pos.ConditionId, fill.Value.Shares, actualFillPrice);
         portfolio.MarkOrderApplied(result.OrderId);
 
@@ -561,6 +562,10 @@ public sealed class LiveTrader : ITrader
         // account for it on the exit as well as on the entry.
         var exitFee = ClobApiClient.FeeRate * fill.Value.Value;
         if (exitFee > 0) portfolio.ChargeFee(exitFee);
+
+        // Record the trip both ways: the gross PnL from the two fills and the net
+        // after both fees, so the journal is not read as a gross number by mistake.
+        var trip = TripEconomics.Compute(matchedEntryPrice, actualFillPrice, fill.Value.Shares, ClobApiClient.FeeRate);
 
         _log.LogInformation("SOLD: {Question} fill={FillPrice:F4} (limit={Limit:F4}) PnL=${Pnl:+0.00;-0.00} ({Reason})",
             pos.Question[..Math.Min(pos.Question.Length, 40)], actualFillPrice, price, pnl, exitSignal.ExitReason);
@@ -585,6 +590,13 @@ public sealed class LiveTrader : ITrader
                 ? (exitSignal.CurrentPrice - actualFillPrice) / exitSignal.CurrentPrice * 10_000 : 0,
             FillStatus = fill.Value.Status,
             FeeUsd = exitFee,
+            MatchedEntryPrice = matchedEntryPrice,
+            EntryFeeUsd = trip.EntryFeeUsd,
+            ExitFeeUsd = exitFee,
+            TripFeeUsd = trip.TripFeeUsd,
+            GrossPnlUsd = trip.GrossPnlUsd,
+            NetPnlUsd = trip.NetPnlUsd,
+            PnlKnown = true,
         };
     }
 
@@ -648,6 +660,11 @@ public sealed class LiveTrader : ITrader
         portfolio.AddToPosition(pos.ConditionId, buyFill.Value.Shares, buyFill.Value.Value);
         portfolio.MarkOrderApplied(buyResult.OrderId);
 
+        // The top-up buy pays the same taker fee as a normal entry; charging it here
+        // keeps the bankroll and the journaled net PnL on the same footing.
+        var topupFee = ClobApiClient.FeeRate * buyFill.Value.Value;
+        if (topupFee > 0) portfolio.ChargeFee(topupFee);
+
         // Step 2: SELL all tokens (now >= 5)
         var totalShares = pos.Shares;  // already updated by AddToPosition
         if (totalShares < 5.0)
@@ -701,10 +718,17 @@ public sealed class LiveTrader : ITrader
         }
         _journal.Filled(sellIntentId, sellFill.Value);
 
+        var matchedEntryPrice = pos.EntryPrice;
         var pnl = portfolio.ReducePosition(pos.ConditionId, sellFill.Value.Shares, sellFill.Value.Price);
         portfolio.MarkOrderApplied(sellResult.OrderId);
-        _log.LogInformation("TOPUP+SELL complete: {Question} PnL=${Pnl:+0.00;-0.00} ({Reason})",
-            pos.Question[..Math.Min(pos.Question.Length, 40)], pnl, candidate.ExitReason);
+
+        // The exit leg pays the taker fee on the proceeds, same as a plain SELL.
+        var exitFee = ClobApiClient.FeeRate * sellFill.Value.Value;
+        if (exitFee > 0) portfolio.ChargeFee(exitFee);
+
+        var trip = TripEconomics.Compute(matchedEntryPrice, sellFill.Value.Price, sellFill.Value.Shares, ClobApiClient.FeeRate);
+        _log.LogInformation("TOPUP+SELL complete: {Question} PnL=${Pnl:+0.00;-0.00} net=${Net:+0.00;-0.00} ({Reason})",
+            pos.Question[..Math.Min(pos.Question.Length, 40)], pnl, trip.NetPnlUsd, candidate.ExitReason);
 
         return new Trade
         {
@@ -725,6 +749,13 @@ public sealed class LiveTrader : ITrader
             SlippageBps = candidate.SellVwap > 0
                 ? (candidate.SellVwap - sellFill.Value.Price) / candidate.SellVwap * 10_000 : 0,
             FillStatus = sellFill.Value.Status,
+            MatchedEntryPrice = matchedEntryPrice,
+            EntryFeeUsd = trip.EntryFeeUsd,
+            ExitFeeUsd = exitFee,
+            TripFeeUsd = trip.TripFeeUsd,
+            GrossPnlUsd = trip.GrossPnlUsd,
+            NetPnlUsd = trip.NetPnlUsd,
+            PnlKnown = true,
         };
     }
 }

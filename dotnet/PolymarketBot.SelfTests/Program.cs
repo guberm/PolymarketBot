@@ -216,6 +216,41 @@ if (!fewPairedGate.Blocked || !fewPairedGate.Reason.Contains("price path"))
     throw new Exception($"a journal without price paths must stay blocked, got {fewPairedGate.Blocked} / {fewPairedGate.Reason}");
 Directory.Delete(gateDir, true);
 
+// The journal records a trip both ways: gross PnL from the two fills, both taker
+// fees and the net that remains, so a gross row is never read as a net one.
+var tripEcon = TripEconomics.Compute(0.4, 0.3, 10, 0.0432);
+Near(-1.0, tripEcon.GrossPnlUsd);
+Near(0.1728, tripEcon.EntryFeeUsd);
+Near(0.1296, tripEcon.ExitFeeUsd);
+Near(0.3024, tripEcon.TripFeeUsd);
+Near(-1.3024, tripEcon.NetPnlUsd);
+var feeDir = Path.Combine(Path.GetTempPath(), "hermes-fee-" + Guid.NewGuid().ToString("N"));
+PersistenceService.AppendTrade(new Trade
+{
+    TradeId = "fee-journal", ConditionId = "fee-market", Question = "Fee?",
+    Side = Side.NO, Action = TradeAction.SELL, Price = 0.3, SizeUsd = 3, Shares = 10,
+    Timestamp = 1_700_000_000.0, IsPaper = false, ExitReason = "stop_loss",
+    FeeUsd = tripEcon.ExitFeeUsd, MatchedEntryPrice = 0.4,
+    EntryFeeUsd = tripEcon.EntryFeeUsd, ExitFeeUsd = tripEcon.ExitFeeUsd,
+    TripFeeUsd = tripEcon.TripFeeUsd, GrossPnlUsd = tripEcon.GrossPnlUsd,
+    NetPnlUsd = tripEcon.NetPnlUsd, PnlKnown = true,
+}, feeDir);
+var feeLine = File.ReadAllLines(Path.Combine(feeDir, "trades.jsonl")).Single();
+using (var feeDoc = JsonDocument.Parse(feeLine))
+{
+    var feeRoot = feeDoc.RootElement;
+    Near(-1.0, feeRoot.GetProperty("gross_pnl_usd").GetDouble(), 1e-6);
+    Near(0.3024, feeRoot.GetProperty("trip_fee_usd").GetDouble(), 1e-6);
+    Near(-1.3024, feeRoot.GetProperty("net_pnl_usd").GetDouble(), 1e-6);
+    Near(0.4, feeRoot.GetProperty("matched_entry_price").GetDouble());
+    if (!feeRoot.GetProperty("pnl_known").GetBoolean())
+        throw new Exception("a journaled trip must flag that its net PnL is known");
+    var grossMinusFees = feeRoot.GetProperty("gross_pnl_usd").GetDouble()
+        - feeRoot.GetProperty("trip_fee_usd").GetDouble();
+    Near(feeRoot.GetProperty("net_pnl_usd").GetDouble(), grossMinusFees, 1e-9);
+}
+Directory.Delete(feeDir, true);
+
 
 // Calibration weights must not be fitted on the newest slice of the journal: with
 // 10 records and a 20% holdout only 8 may reach the weights.
