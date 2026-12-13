@@ -29,6 +29,15 @@ from typing import Iterable
 
 PRICE_HISTORY_RETENTION_DAYS = 45
 
+# Paired t-stat the journal must reach before entries unlock.
+MIN_PAIRED_T = 2.0
+
+# Contiguous time buckets the paired trips are split into.
+SUB_PERIODS = 3
+
+# Fewest paired trips a sub-period needs before its sign means anything.
+MIN_TRIPS_PER_SUB_PERIOD = 3
+
 
 @dataclass(frozen=True)
 class Trip:
@@ -151,6 +160,20 @@ def _month_bounds(ts: float) -> tuple[float, float]:
     return start.timestamp(), end.timestamp()
 
 
+@dataclass(frozen=True)
+class EdgeStats:
+    """Paired comparison plus the statistics the gate judges on."""
+
+    bot_mean: float
+    random_mean: float
+    count: int
+    paired_diff: float
+    mean_fee_usd: float
+    t_stat: float
+    sub_period_means: tuple[float, ...]
+    smallest_sub_period: int
+
+
 def compare(
     trips: Iterable[Trip],
     history: dict[str, list[tuple[float, float]]],
@@ -159,13 +182,33 @@ def compare(
     seed: int = 7,
 ) -> tuple[float, float, int, float, float]:
     """Return (bot mean, random mean, paired count, paired diff, mean fee) in USD."""
+    stats = analyse(trips, history, round_trip_fee_rate, samples, seed)
+    return (
+        stats.bot_mean,
+        stats.random_mean,
+        stats.count,
+        stats.paired_diff,
+        stats.mean_fee_usd,
+    )
+
+
+def analyse(
+    trips: Iterable[Trip],
+    history: dict[str, list[tuple[float, float]]],
+    round_trip_fee_rate: float = 0.0,
+    samples: int = 10,
+    seed: int = 7,
+) -> EdgeStats:
+    """Same paired comparison, plus the t-stat and the per-sub-period means."""
     trips = list(trips)
+    empty = EdgeStats(0.0, 0.0, 0, 0.0, 0.0, 0.0, (), 0)
     if not trips:
-        return 0.0, 0.0, 0, 0.0, 0.0
+        return empty
     rng = random.Random(seed)
     bot: list[float] = []
     random_side: list[float] = []
     fees: list[float] = []
+    closed_at: list[float] = []
     for trip in trips:
         path = history.get(trip.condition_id)
         if not path or len(path) < 2:
@@ -186,21 +229,91 @@ def compare(
         bot.append((trip.exit_price - trip.entry_price) * trip.shares)
         random_side.append(sign * (sum(picks) / len(picks)) * trip.shares)
         fees.append(round_trip_fee_rate * trip.size_usd)
+        closed_at.append(trip.exit_ts)
     if not bot:
-        return 0.0, 0.0, 0, 0.0, 0.0
-    paired = [bot_value - random_value for bot_value, random_value in zip(bot, random_side)]
-    return (
-        sum(bot) / len(bot),
-        sum(random_side) / len(random_side),
-        len(bot),
-        sum(paired) / len(paired),
-        sum(fees) / len(fees),
+        return empty
+    order = sorted(range(len(bot)), key=lambda index: closed_at[index])
+    paired_in_time = [bot[index] - random_side[index] for index in order]
+    means = sub_period_averages(paired_in_time)
+    smallest = min(
+        (
+            (index + 1) * len(bot) // SUB_PERIODS - index * len(bot) // SUB_PERIODS
+            for index in range(SUB_PERIODS)
+        ),
+        default=0,
+    )
+    return EdgeStats(
+        bot_mean=sum(bot) / len(bot),
+        random_mean=sum(random_side) / len(random_side),
+        count=len(bot),
+        paired_diff=sum(paired_in_time) / len(paired_in_time),
+        mean_fee_usd=sum(fees) / len(fees),
+        t_stat=t_stat(paired_in_time),
+        sub_period_means=tuple(means),
+        smallest_sub_period=smallest,
     )
 
 
-def should_block(bot_mean: float, paired_diff: float, mean_fee_usd: float) -> bool:
-    """A trip is worth repeating only when it beat random AND clears the fee."""
-    return paired_diff <= 0 or bot_mean <= mean_fee_usd + 1e-9
+def t_stat(values: list[float] | tuple[float, ...]) -> float:
+    """Sample t-stat of the paired differences; a zero spread counts as proof only when positive."""
+    if not values:
+        return 0.0
+    mean = sum(values) / len(values)
+    if len(values) == 1:
+        return float("inf") if mean > 0 else 0.0
+    variance = sum((value - mean) ** 2 for value in values) / (len(values) - 1)
+    spread = variance**0.5
+    if spread <= 1e-12:
+        return float("inf") if mean > 0 else 0.0
+    return mean / (spread / len(values) ** 0.5)
+
+
+def sub_period_averages(values: list[float] | tuple[float, ...]) -> list[float]:
+    """Mean of each contiguous time bucket, oldest first; remainder goes to the later buckets."""
+    means: list[float] = []
+    count = len(values)
+    for index in range(SUB_PERIODS):
+        start = index * count // SUB_PERIODS
+        end = (index + 1) * count // SUB_PERIODS
+        if end <= start:
+            continue
+        means.append(sum(values[start:end]) / (end - start))
+    return means
+
+
+def block_reason(stats: EdgeStats) -> str:
+    """Empty string when the journal proves an edge; otherwise the clause it fails."""
+    if stats.count < MIN_TRIPS_PER_SUB_PERIOD * SUB_PERIODS:
+        return (
+            f"only {stats.count} paired trips "
+            f"(need {MIN_TRIPS_PER_SUB_PERIOD * SUB_PERIODS} across {SUB_PERIODS} sub-periods)"
+        )
+    if stats.paired_diff <= stats.mean_fee_usd + 1e-9:
+        return (
+            f"paired {stats.paired_diff:+.3f} USD/trip does not clear the fee "
+            f"${stats.mean_fee_usd:.3f}"
+        )
+    if stats.t_stat < MIN_PAIRED_T - 1e-9:
+        return (
+            f"paired t-stat {stats.t_stat:.2f} over {stats.count} trips "
+            f"(need {MIN_PAIRED_T:.1f})"
+        )
+    if len(stats.sub_period_means) < SUB_PERIODS:
+        return f"only {len(stats.sub_period_means)} sub-periods could be measured (need {SUB_PERIODS})"
+    if stats.smallest_sub_period < MIN_TRIPS_PER_SUB_PERIOD:
+        return f"a sub-period holds only {stats.smallest_sub_period} trips (need {MIN_TRIPS_PER_SUB_PERIOD})"
+    weakest = min(stats.sub_period_means)
+    if weakest <= 0:
+        return (
+            f"weakest sub-period mean {weakest:+.3f} USD/trip is not positive "
+            "(the sign flips inside the sample)"
+        )
+    return ""
+
+
+def should_block(stats: EdgeStats) -> bool:
+    """Block unless the paired edge clears the fee, t 2, and every sub-period sign."""
+    return bool(block_reason(stats))
 
 
 class BaselineGate:
@@ -224,9 +337,7 @@ class BaselineGate:
         try:
             trips = load_trips(self._data_dir, now_seconds, self._window_days)
             history = load_history(self._data_dir, now_seconds)
-            bot_mean, random_mean, paired_count, paired_diff, mean_fee = compare(
-                trips, history, round_trip_fee_rate
-            )
+            stats = analyse(trips, history, round_trip_fee_rate)
             if len(trips) < self._min_trips:
                 self.blocked = False
                 self.reason = (
@@ -234,23 +345,28 @@ class BaselineGate:
                 )
                 self._info(f"Baseline gate: {self.reason}")
                 return
-            if paired_count < self._min_trips:
+            if stats.count < self._min_trips:
                 self.blocked = True
                 self.reason = (
-                    f"only {paired_count} of {len(trips)} closed trades have a price path "
+                    f"only {stats.count} of {len(trips)} closed trades have a price path "
                     f"(need {self._min_trips}) - cannot prove an edge over random entry"
                 )
                 self._warn(f"BASELINE GATE: {self.reason}; new live entries blocked")
                 return
-            self.blocked = should_block(bot_mean, paired_diff, mean_fee)
+            rule = block_reason(stats)
+            self.blocked = bool(rule)
+            means = ", ".join(f"{value:+.3f}" for value in stats.sub_period_means)
             self.reason = (
-                f"bot {bot_mean:+.3f} vs random {random_mean:+.3f} USD/trade, "
-                f"paired {paired_diff:+.3f} vs fee ${mean_fee:.2f} over {paired_count} paired trips"
+                f"bot {stats.bot_mean:+.3f} vs random {stats.random_mean:+.3f} USD/trade, "
+                f"paired {stats.paired_diff:+.3f} vs fee ${stats.mean_fee_usd:.3f} over {stats.count} paired trips, "
+                f"t {stats.t_stat:.2f} (need {MIN_PAIRED_T:.1f}), sub-periods [{means}]"
             )
             if self.blocked:
-                self._warn(f"BASELINE GATE: no net edge over random entry - {self.reason}; new live entries blocked")
+                self._warn(
+                    f"BASELINE GATE: no proven edge over random entry - {rule}; {self.reason}; new live entries blocked"
+                )
             else:
-                self._info(f"Baseline gate: net edge over random entry after fees - {self.reason}")
+                self._info(f"Baseline gate: proven edge over random entry after fees - {self.reason}")
         except Exception as error:  # noqa: BLE001 - the gate must never stop the scan
             self.blocked = False
             self.reason = f"gate failed open: {error}"

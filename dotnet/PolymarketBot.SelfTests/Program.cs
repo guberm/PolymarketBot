@@ -188,15 +188,47 @@ var (mixedBot, _, mixedCount, _, _) = BaselineGate.Compare(mixedTrips, gateHisto
 if (mixedCount != 1 || Math.Abs(mixedBot - 0.2) > 1e-9)
     throw new Exception($"a trip without a price path must not enter the bot mean, got {mixedBot} x {mixedCount}");
 
-// Blocking needs BOTH a paired win over the random entry AND an edge above the fee.
-if (!BaselineGate.ShouldBlock(0.052, 0.020, 0.31))
-    throw new Exception("an edge below the round-trip fee must stay blocked");
-if (!BaselineGate.ShouldBlock(0.310, 0.020, 0.31))
-    throw new Exception("an edge equal to the round-trip fee must block on the boundary");
-if (!BaselineGate.ShouldBlock(0.400, -1e-9, 0.05))
-    throw new Exception("a trip worse than its own random entry must block");
-if (BaselineGate.ShouldBlock(0.400, 0.020, 0.31))
-    throw new Exception("an edge above the fee along the same path must pass");
+// The gate needs the paired edge over the fee, a paired t-stat of 2, and the same
+// sign in every sub-period; any one of them alone does not unlock live entries.
+var passStats = new BaselineGate.EdgeStats(0.5, 0.05, 9, 0.4, 0.31, 8.0, new[] { 0.4, 0.4, 0.4 }, 3);
+if (BaselineGate.ShouldBlock(passStats, out var passReason))
+    throw new Exception($"a paired edge above the fee at t 8 with a steady sign must pass, got '{passReason}'");
+var belowFee = passStats with { PairedDiff = 0.2 };
+if (!BaselineGate.ShouldBlock(belowFee, out var feeReason) || !feeReason.Contains("does not clear the fee"))
+    throw new Exception($"an edge below the fee must block on the fee clause, got '{feeReason}'");
+var thinT = passStats with { TStat = 1.4 };
+if (!BaselineGate.ShouldBlock(thinT, out var tReason) || !tReason.Contains("t-stat"))
+    throw new Exception($"a paired t-stat below 2 must block, got '{tReason}'");
+var signFlip = passStats with { SubPeriodMeans = new[] { 0.9, -0.7, 0.3 } };
+if (!BaselineGate.ShouldBlock(signFlip, out var signReason) || !signReason.Contains("sign flips"))
+    throw new Exception($"a sub-period with a negative mean must block, got '{signReason}'");
+var fewInBucket = passStats with { SmallestSubPeriod = 2 };
+if (!BaselineGate.ShouldBlock(fewInBucket, out var sizeReason) || !sizeReason.Contains("a sub-period holds only"))
+    throw new Exception($"a sub-period with 2 trips must block, got '{sizeReason}'");
+var tinySample = passStats with { Count = 8 };
+if (!BaselineGate.ShouldBlock(tinySample, out var countReason) || !countReason.Contains("paired trips"))
+    throw new Exception($"8 paired trips cannot fill 3 sub-periods of 3, got '{countReason}'");
+
+// The statistics come from the paired differences themselves, so pin the arithmetic.
+Near(2.0 * Math.Sqrt(3.0), BaselineGate.TStat([1.0, 2.0, 3.0]));
+var thirdMeans = BaselineGate.SubPeriodAverages([1.0, 2.0, 3.0, 4.0, 5.0, 6.0]);
+if (thirdMeans.Count != 3) throw new Exception($"6 values must split into 3 sub-periods, got {thirdMeans.Count}");
+Near(1.5, thirdMeans[0]);
+Near(3.5, thirdMeans[1]);
+Near(5.5, thirdMeans[2]);
+var seventeen = BaselineGate.SubPeriodAverages(Enumerable.Range(0, 17).Select(i => (double)i).ToList());
+if (seventeen.Count != 3) throw new Exception($"17 trips must split into 3 sub-periods, got {seventeen.Count}");
+Near(2.0, seventeen[0]);
+Near(7.5, seventeen[1]);
+Near(13.5, seventeen[2]);
+
+// Analyse splits the paired trips by exit time, so the sub-period means are in time order.
+var orderedTrips = Enumerable.Range(0, 6).Select(i => new BaselineGate.Trip(
+    "rise", "YES", 1_700_000_000.0 + i * 86400, 3600, 0.20, 0.21, 10, 3,
+    1_700_003_600.0 + i * 86400)).ToList();
+var orderedStats = BaselineGate.Analyse(orderedTrips, gateHistory);
+if (orderedStats.Count != 6 || orderedStats.SubPeriodMeans.Count != 3 || double.IsNaN(orderedStats.TStat))
+    throw new Exception($"Analyse must pair 6 trips into 3 sub-periods with a t-stat, got {orderedStats.Count} / {orderedStats.SubPeriodMeans.Count} / {orderedStats.TStat}");
 
 // A journal whose trips mostly have no price path cannot prove an edge over random
 // entry, so the gate must keep entries blocked rather than fail open on the subset.

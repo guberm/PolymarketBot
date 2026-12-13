@@ -54,7 +54,7 @@ public sealed class BaselineGate
         {
             var trips = LoadTrips(nowSeconds);
             var history = LoadHistory(nowSeconds);
-            var (botMean, randomMean, pairedCount, pairedDiff, meanFeeUsd) = Compare(trips, history, roundTripFeeRate);
+            var stats = Analyse(trips, history, roundTripFeeRate);
             if (trips.Count < _minTrips)
             {
                 Blocked = false;
@@ -65,21 +65,21 @@ public sealed class BaselineGate
 
             // Too few priced trips cannot prove an edge over a random entry, and a sample
             // that cannot be compared must not unlock live entries.
-            if (pairedCount < _minTrips)
+            if (stats.Count < _minTrips)
             {
                 Blocked = true;
-                Reason = $"only {pairedCount} of {trips.Count} closed trades have a price path (need {_minTrips}) - cannot prove an edge over random entry";
+                Reason = $"only {stats.Count} of {trips.Count} closed trades have a price path (need {_minTrips}) - cannot prove an edge over random entry";
                 _log.LogWarning("BASELINE GATE: {Reason}; new live entries blocked", Reason);
                 return;
             }
 
-            Blocked = ShouldBlock(botMean, pairedDiff, meanFeeUsd);
+            Blocked = ShouldBlock(stats, out var rule);
             Reason = string.Create(CultureInfo.InvariantCulture,
-                $"bot {botMean:+0.000;-0.000} vs random {randomMean:+0.000;-0.000} USD/trade, paired {pairedDiff:+0.000;-0.000} vs fee ${meanFeeUsd:0.00} over {pairedCount} paired trips");
+                $"bot {stats.BotMean:+0.000;-0.000} vs random {stats.RandomMean:+0.000;-0.000} USD/trade, paired {stats.PairedDiff:+0.000;-0.000} vs fee ${stats.MeanFeeUsd:0.000} over {stats.Count} paired trips, t {stats.TStat:0.00} (need {MinPairedT:0.0}), sub-periods [{string.Join(", ", stats.SubPeriodMeans.Select(m => m.ToString("+0.000;-0.000", CultureInfo.InvariantCulture)))}]");
             if (Blocked)
-                _log.LogWarning("BASELINE GATE: no net edge over random entry — {Reason}; new live entries blocked", Reason);
+                _log.LogWarning("BASELINE GATE: no proven edge over random entry - {Rule}; {Reason}; new live entries blocked", rule, Reason);
             else
-                _log.LogInformation("Baseline gate: net edge over random entry after fees — {Reason}", Reason);
+                _log.LogInformation("Baseline gate: proven edge over random entry after fees - {Reason}", Reason);
         }
         catch (Exception ex)
         {
@@ -89,12 +89,99 @@ public sealed class BaselineGate
         }
     }
 
+    /// <summary>Paired t-stat the journal must reach before entries unlock.</summary>
+    public const double MinPairedT = 2.0;
+
+    /// <summary>Contiguous time buckets the paired trips are split into.</summary>
+    public const int SubPeriods = 3;
+
+    /// <summary>Fewest paired trips a sub-period needs before its sign means anything.</summary>
+    public const int MinTripsPerSubPeriod = 3;
+
+    public sealed record EdgeStats(
+        double BotMean,
+        double RandomMean,
+        int Count,
+        double PairedDiff,
+        double MeanFeeUsd,
+        double TStat,
+        IReadOnlyList<double> SubPeriodMeans,
+        int SmallestSubPeriod);
+
     /// <summary>
-    /// A trip is only worth repeating when it beat a random entry on the SAME price path
-    /// (paired, side-corrected) and its mean PnL still clears the round-trip taker fee.
+    /// A trip is only worth repeating when the paired edge over a random entry clears
+    /// the round-trip taker fee, its paired t-stat reaches 2, and the sign holds in
+    /// every sub-period. A mean alone is not evidence: an edge that flips sign between
+    /// thirds of the sample is a lucky stretch, not a rule.
     /// </summary>
-    public static bool ShouldBlock(double botMean, double pairedDiff, double meanFeeUsd) =>
-        pairedDiff <= 0 || botMean <= meanFeeUsd + 1e-9;
+    public static bool ShouldBlock(EdgeStats stats, out string reason)
+    {
+        if (stats.Count < MinTripsPerSubPeriod * SubPeriods)
+        {
+            reason = $"only {stats.Count} paired trips (need {MinTripsPerSubPeriod * SubPeriods} across {SubPeriods} sub-periods)";
+            return true;
+        }
+        if (stats.PairedDiff <= stats.MeanFeeUsd + 1e-9)
+        {
+            reason = string.Create(CultureInfo.InvariantCulture,
+                $"paired {stats.PairedDiff:+0.000;-0.000} USD/trip does not clear the fee ${stats.MeanFeeUsd:0.000}");
+            return true;
+        }
+        if (stats.TStat < MinPairedT - 1e-9)
+        {
+            reason = string.Create(CultureInfo.InvariantCulture,
+                $"paired t-stat {stats.TStat:0.00} over {stats.Count} trips (need {MinPairedT:0.0})");
+            return true;
+        }
+        if (stats.SubPeriodMeans.Count < SubPeriods)
+        {
+            reason = $"only {stats.SubPeriodMeans.Count} sub-periods could be measured (need {SubPeriods})";
+            return true;
+        }
+        if (stats.SmallestSubPeriod < MinTripsPerSubPeriod)
+        {
+            reason = $"a sub-period holds only {stats.SmallestSubPeriod} trips (need {MinTripsPerSubPeriod})";
+            return true;
+        }
+        var weakest = stats.SubPeriodMeans.Min();
+        if (weakest <= 0)
+        {
+            reason = string.Create(CultureInfo.InvariantCulture,
+                $"weakest sub-period mean {weakest:+0.000;-0.000} USD/trip is not positive (the sign flips inside the sample)");
+            return true;
+        }
+        reason = "";
+        return false;
+    }
+
+    /// <summary>Sample t-stat of the paired differences; a zero spread counts as proof only when positive.</summary>
+    public static double TStat(IReadOnlyList<double> values)
+    {
+        if (values.Count == 0) return 0;
+        var mean = values.Average();
+        if (values.Count == 1) return mean > 0 ? double.PositiveInfinity : 0;
+        var variance = values.Sum(v => (v - mean) * (v - mean)) / (values.Count - 1);
+        var sd = Math.Sqrt(variance);
+        if (sd <= 1e-12) return mean > 0 ? double.PositiveInfinity : 0;
+        return mean / (sd / Math.Sqrt(values.Count));
+    }
+
+    /// <summary>Mean of each contiguous time bucket, oldest first; remainder goes to the later buckets.</summary>
+    public static List<double> SubPeriodAverages(IReadOnlyList<double> timeOrdered)
+    {
+        var means = new List<double>();
+        var n = timeOrdered.Count;
+        for (var k = 0; k < SubPeriods; k++)
+        {
+            var start = k * n / SubPeriods;
+            var end = (k + 1) * n / SubPeriods;
+            if (end <= start) continue;
+            var sum = 0.0;
+            for (var i = start; i < end; i++) sum += timeOrdered[i];
+            means.Add(sum / (end - start));
+        }
+        return means;
+    }
 
     private List<Trip> LoadTrips(double nowSeconds)
     {
@@ -158,8 +245,8 @@ public sealed class BaselineGate
 
     /// <summary>
     /// Mean PnL per trade of the bot vs a random entry on the same price path with
-    /// the same holding time, inside the same calendar month. Pure and deterministic
-    /// for a given seed, so the self-test can pin it.
+    /// the same holding time, inside the same calendar month. Kept as a five-tuple
+    /// for callers that only need the means; the full statistics come from Analyse.
     /// </summary>
     public static (double BotMean, double RandomMean, int Count, double PairedDiff, double MeanFeeUsd) Compare(
         IReadOnlyList<Trip> trips,
@@ -167,11 +254,28 @@ public sealed class BaselineGate
         double roundTripFeeRate = 0,
         int samples = 10, int seed = 7)
     {
-        if (trips.Count == 0) return (0, 0, 0, 0, 0);
+        var stats = Analyse(trips, history, roundTripFeeRate, samples, seed);
+        return (stats.BotMean, stats.RandomMean, stats.Count, stats.PairedDiff, stats.MeanFeeUsd);
+    }
+
+    /// <summary>
+    /// Same paired comparison, plus the statistics the gate now judges on: the paired
+    /// t-stat and the mean of each contiguous time bucket of the paired differences,
+    /// oldest first. Pure and deterministic for a given seed.
+    /// </summary>
+    public static EdgeStats Analyse(
+        IReadOnlyList<Trip> trips,
+        IReadOnlyDictionary<string, List<(double Ts, double Price)>> history,
+        double roundTripFeeRate = 0,
+        int samples = 10, int seed = 7)
+    {
+        var none = new EdgeStats(0, 0, 0, 0, 0, 0, Array.Empty<double>(), 0);
+        if (trips.Count == 0) return none;
         var rng = new Random(seed);
         var bot = new List<double>();
         var random = new List<double>();
         var fees = new List<double>();
+        var closedAt = new List<double>();
         foreach (var trip in trips)
         {
             if (!history.TryGetValue(trip.ConditionId, out var path) || path.Count < 2) continue;
@@ -196,11 +300,29 @@ public sealed class BaselineGate
             bot.Add((trip.ExitPrice - trip.EntryPrice) * trip.Shares);
             random.Add(sign * picks.Average() * trip.Shares);
             fees.Add(roundTripFeeRate * trip.SizeUsd);
+            closedAt.Add(trip.ExitTs);
         }
-        if (bot.Count == 0) return (0, 0, 0, 0, 0);
-        var paired = new List<double>(bot.Count);
-        for (var i = 0; i < bot.Count; i++) paired.Add(bot[i] - random[i]);
-        return (bot.Average(), random.Average(), bot.Count, paired.Average(), fees.Average());
+        if (bot.Count == 0) return none;
+        var order = Enumerable.Range(0, bot.Count).OrderBy(i => closedAt[i]).ToArray();
+        var pairedInTime = new List<double>(bot.Count);
+        foreach (var i in order) pairedInTime.Add(bot[i] - random[i]);
+        var means = SubPeriodAverages(pairedInTime);
+        var smallest = int.MaxValue;
+        for (var k = 0; k < SubPeriods; k++)
+        {
+            var start = k * bot.Count / SubPeriods;
+            var end = (k + 1) * bot.Count / SubPeriods;
+            if (end > start) smallest = Math.Min(smallest, end - start);
+        }
+        return new EdgeStats(
+            bot.Average(),
+            random.Average(),
+            bot.Count,
+            pairedInTime.Average(),
+            fees.Average(),
+            TStat(pairedInTime),
+            means,
+            smallest == int.MaxValue ? 0 : smallest);
     }
 
     private static double? PriceAt(List<(double Ts, double Price)> path, double ts)

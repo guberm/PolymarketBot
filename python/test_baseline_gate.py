@@ -54,17 +54,70 @@ class CompareTests(unittest.TestCase):
 
 
 class ShouldBlockTests(unittest.TestCase):
+    def _stats(
+        self,
+        *,
+        count: int = 9,
+        paired_diff: float = 0.4,
+        mean_fee_usd: float = 0.31,
+        t_stat: float = 8.0,
+        sub_period_means: tuple[float, ...] = (0.4, 0.4, 0.4),
+        smallest_sub_period: int = 3,
+    ) -> baseline_gate.EdgeStats:
+        return baseline_gate.EdgeStats(
+            0.5,
+            0.05,
+            count,
+            paired_diff,
+            mean_fee_usd,
+            t_stat,
+            sub_period_means,
+            smallest_sub_period,
+        )
+
     def test_edge_below_fee_blocks(self) -> None:
-        self.assertTrue(should_block(0.052, 0.020, 0.31))
+        stats = self._stats(paired_diff=0.2)
+        self.assertTrue(should_block(stats))
+        self.assertIn("does not clear the fee", baseline_gate.block_reason(stats))
 
     def test_edge_on_the_fee_boundary_blocks(self) -> None:
-        self.assertTrue(should_block(0.310, 0.020, 0.31))
+        stats = self._stats(paired_diff=0.31)
+        self.assertTrue(should_block(stats))
 
-    def test_trip_worse_than_its_own_random_entry_blocks(self) -> None:
-        self.assertTrue(should_block(0.400, -1e-9, 0.05))
+    def test_thin_t_stat_blocks(self) -> None:
+        stats = self._stats(t_stat=1.4)
+        self.assertTrue(should_block(stats))
+        self.assertIn("t-stat", baseline_gate.block_reason(stats))
 
-    def test_edge_above_fee_passes(self) -> None:
-        self.assertFalse(should_block(0.400, 0.020, 0.31))
+    def test_sub_period_sign_flip_blocks(self) -> None:
+        stats = self._stats(sub_period_means=(0.9, -0.7, 0.3))
+        self.assertTrue(should_block(stats))
+        self.assertIn("sign flips", baseline_gate.block_reason(stats))
+
+    def test_small_sub_period_blocks(self) -> None:
+        stats = self._stats(smallest_sub_period=2)
+        self.assertTrue(should_block(stats))
+        self.assertIn("a sub-period holds only", baseline_gate.block_reason(stats))
+
+    def test_sample_too_small_for_three_sub_periods_blocks(self) -> None:
+        stats = self._stats(count=8)
+        self.assertTrue(should_block(stats))
+        self.assertIn("paired trips", baseline_gate.block_reason(stats))
+
+    def test_edge_above_fee_with_t_and_flat_sign_passes(self) -> None:
+        self.assertFalse(should_block(self._stats()))
+        self.assertEqual("", baseline_gate.block_reason(self._stats()))
+
+    def test_t_stat_matches_the_paired_sample(self) -> None:
+        self.assertAlmostEqual(2.0 * 3**0.5, baseline_gate.t_stat([1.0, 2.0, 3.0]), places=9)
+
+    def test_sub_period_averages_are_time_ordered(self) -> None:
+        self.assertEqual([1.5, 3.5, 5.5], baseline_gate.sub_period_averages([1.0, 2.0, 3.0, 4.0, 5.0, 6.0]))
+        seventeen = baseline_gate.sub_period_averages([float(index) for index in range(17)])
+        self.assertEqual(3, len(seventeen))
+        self.assertAlmostEqual(2.0, seventeen[0])
+        self.assertAlmostEqual(7.5, seventeen[1])
+        self.assertAlmostEqual(13.5, seventeen[2])
 
 
 class GateTests(unittest.TestCase):
