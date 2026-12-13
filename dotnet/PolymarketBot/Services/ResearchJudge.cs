@@ -17,10 +17,28 @@ public sealed record ResearchVerdict(string Verdict, double Confidence, string R
 /// </summary>
 public sealed class ResearchJudge
 {
+    private const double CacheHours = 6.0;
+    private const int NearResolutionDays = 7;
+
     private readonly HttpClient _http;
     private readonly Estimator _estimator;
     private readonly ILogger<ResearchJudge> _log;
     private readonly BotConfig _config;
+    private ResearchVerdictCache? _verdictCache;
+
+    private ResearchVerdictCache Cache =>
+        _verdictCache ??= new ResearchVerdictCache(
+            Path.Combine(_config.DataDir, "research-verdicts.json"), CacheHours);
+
+    private ResearchVerdict? TryGetCached(string key)
+    {
+        var hit = Cache.TryGet(key, DateTimeOffset.UtcNow.ToUnixTimeSeconds());
+        if (hit is null) return null;
+        _log.LogInformation(
+            "Research judge: cached {Verdict} ({Confidence:P0}, age {Age:F1}h) — {Reason}",
+            hit.Verdict, hit.Confidence, hit.AgeHours, hit.Reason);
+        return new ResearchVerdict(hit.Verdict, hit.Confidence, hit.Reason, hit.NewsCount);
+    }
 
     public ResearchJudge(BotConfig config, HttpClient http, Estimator estimator, ILogger<ResearchJudge> log)
     {
@@ -34,6 +52,9 @@ public sealed class ResearchJudge
         MarketInfo market, double marketPrice, double fairEstimate, string side, CancellationToken ct = default)
     {
         if (!_config.ResearchJudgeEnabled) return null;
+        var cacheKey = $"{market.ConditionId}|{side}";
+        var cached = TryGetCached(cacheKey);
+        if (cached is not null) return cached;
         try
         {
             var news = await FetchNewsAsync(market.Question, ct);
@@ -42,7 +63,8 @@ public sealed class ResearchJudge
 
             var system = "You are a strict research judge for prediction-market trades. " +
                          "Answer ONLY with a single JSON object, no prose around it.";
-            var user = BuildJudgePrompt(market, marketPrice, fairEstimate, side, news);
+            var user = BuildJudgePrompt(market, marketPrice, fairEstimate, side, news,
+                DaysToResolution(market.EndDate));
 
             // One-shot call; must never hang the cycle (same discipline as estimates).
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
@@ -52,6 +74,7 @@ public sealed class ResearchJudge
                 return new ResearchVerdict("UNCLEAR", 0, "research judge unavailable (provider error) — failing open", news.Count);
 
             var verdict = ParseVerdict(answer, news.Count);
+            Cache.Store(cacheKey, verdict, DateTimeOffset.UtcNow.ToUnixTimeSeconds());
             _log.LogInformation("Research judge: {Verdict} ({Confidence:P0}) — {Reason}", verdict.Verdict, verdict.Confidence, verdict.Reason);
             return verdict;
         }
@@ -64,6 +87,17 @@ public sealed class ResearchJudge
             _log.LogWarning("Research judge error: {Err} — failing open", ex.Message);
             return new ResearchVerdict("UNCLEAR", 0, $"research judge error: {ex.Message}", 0);
         }
+    }
+
+    /// <summary>
+    /// Days until the market resolves, or null when the end date is unknown. News
+    /// that reports an event happening now only settles a question that resolves
+    /// within a week; a ranking from October says nothing about December 31.
+    /// </summary>
+    public static double? DaysToResolution(string endDate)
+    {
+        if (!DateTimeOffset.TryParse(endDate, out var end)) return null;
+        return (end - DateTimeOffset.UtcNow).TotalDays;
     }
 
     private async Task<List<NewsItem>> FetchNewsAsync(string question, CancellationToken ct)
@@ -97,7 +131,8 @@ public sealed class ResearchJudge
     }
 
     private static string BuildJudgePrompt(
-        MarketInfo market, double marketPrice, double fairEstimate, string side, List<NewsItem> news)
+        MarketInfo market, double marketPrice, double fairEstimate, string side, List<NewsItem> news,
+        double? daysToResolution = null)
     {
         // The judge gets the price and the fair value on the SAME scale as the trade.
         // Passing the side price (0.15 for a NO entry) next to the YES fair (61.7%)
@@ -119,8 +154,21 @@ public sealed class ResearchJudge
         sb.AppendLine("Instructions:");
         sb.AppendLine("- Base the verdict ONLY on the news items above. No outside knowledge.");
         sb.AppendLine("- Compare news against the side we are BUYING: DENY when the news contradicts it.");
-        sb.AppendLine("- If the news shows the event already happened, the YES side is already true,");
-        sb.AppendLine("  so buying NO is a loss: verdict = DENY.");
+        if (daysToResolution is { } days && days > NearResolutionDays)
+        {
+            sb.AppendLine($"- The question resolves in {days:F0} days, so its outcome is still in the future.");
+            sb.AppendLine("- News reporting the event happening now cannot settle a future question:");
+            sb.AppendLine("  weigh whether it raises the YES chance, never treat it as the outcome.");
+            sb.AppendLine("- A ranking, poll or commentary older than two weeks is stale evidence for this");
+            sb.AppendLine("  question: verdict = UNCLEAR unless the news is explicit and current.");
+        }
+        else
+        {
+            sb.AppendLine("- This market resolves within a week or has no known date, so news that the");
+            sb.AppendLine("  event already happened settles it.");
+            sb.AppendLine("- If the news shows the event already happened, the YES side is already true,");
+            sb.AppendLine("  so buying NO is a loss: verdict = DENY.");
+        }
         sb.AppendLine("- If the news supports our trade direction, verdict = CONFIRM.");
         sb.AppendLine("- If the news is silent or ambiguous on the question, verdict = UNCLEAR.");
         sb.AppendLine("- \"already held\" and duplicate coverage count as silence.");
@@ -146,5 +194,65 @@ public sealed class ResearchJudge
         {
             return new ResearchVerdict("UNCLEAR", 0, "judge JSON unparseable", newsCount);
         }
+    }
+}
+
+/// <summary>
+/// Verdict cache keyed by market and side. The judge was asked up to 49 times about
+/// one market in a day, paying an LLM call for the same headlines; a cached verdict
+/// lives six hours, survives a restart in data/research-verdicts.json, and a DENY
+/// keeps blocking for as long as it lives.
+/// </summary>
+public sealed class ResearchVerdictCache
+{
+    public sealed record Hit(string Verdict, double Confidence, string Reason, int NewsCount, double AgeHours);
+
+    private sealed record Entry(double Ts, string Verdict, double Confidence, string Reason, int NewsCount);
+
+    private readonly string _path;
+    private readonly double _ttlHours;
+    private Dictionary<string, Entry>? _items;
+
+    public ResearchVerdictCache(string path, double ttlHours = 6.0)
+    {
+        _path = path;
+        _ttlHours = Math.Max(0.0, ttlHours);
+    }
+
+    public int Count => Load().Count;
+
+    public Hit? TryGet(string key, double nowSeconds)
+    {
+        var items = Load();
+        if (!items.TryGetValue(key, out var entry)) return null;
+        var ageHours = (nowSeconds - entry.Ts) / 3600.0;
+        if (ageHours < 0 || ageHours >= _ttlHours) return null;
+        return new Hit(entry.Verdict, entry.Confidence, entry.Reason, entry.NewsCount, ageHours);
+    }
+
+    // A cache is an optimisation, not a record: a failed write must never stop a trade.
+    public void Store(string key, ResearchVerdict verdict, double nowSeconds)
+    {
+        var items = Load();
+        items[key] = new Entry(nowSeconds, verdict.Verdict, verdict.Confidence, verdict.Reason, verdict.NewsCount);
+        try
+        {
+            var dir = Path.GetDirectoryName(_path);
+            if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
+            File.WriteAllText(_path, JsonSerializer.Serialize(items));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+    }
+
+    private Dictionary<string, Entry> Load()
+    {
+        if (_items is not null) return _items;
+        try
+        {
+            if (File.Exists(_path))
+                _items = JsonSerializer.Deserialize<Dictionary<string, Entry>>(File.ReadAllText(_path));
+        }
+        catch (Exception ex) when (ex is IOException or JsonException) { _items = null; }
+        return _items ??= new Dictionary<string, Entry>();
     }
 }

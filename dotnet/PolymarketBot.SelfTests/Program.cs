@@ -1187,13 +1187,54 @@ Directory.Delete(breakerDir, true);
     };
     var judgePrompt = (string)typeof(ResearchJudge)
         .GetMethod("BuildJudgePrompt", BindingFlags.NonPublic | BindingFlags.Static)!
-        .Invoke(null, [judgeMarket, .17, .6167, "NO", new List<NewsItem>()])!;
+        .Invoke(null, [judgeMarket, .17, .6167, "NO", new List<NewsItem>(), null])!;
     if (!judgePrompt.Contains($"fair for NO: {(1 - .6167):P1}") ||
         !judgePrompt.Contains("Market prices: YES") ||
         !judgePrompt.Contains("Our fair probabilities: YES"))
         throw new Exception("ResearchJudge prompt mixes the NO price with the YES fair");
     if (!judgePrompt.Contains("buying NO is a loss"))
         throw new Exception("ResearchJudge prompt does not explain a resolved YES against a NO buy");
+
+    // A ranking from October cannot settle a question that resolves on December 31:
+    // the "already happened" rule only applies to markets resolving within a week.
+    var farPrompt = (string)typeof(ResearchJudge)
+        .GetMethod("BuildJudgePrompt", BindingFlags.NonPublic | BindingFlags.Static)!
+        .Invoke(null, [judgeMarket, .17, .6167, "NO", new List<NewsItem>(), 60.0])!;
+    if (farPrompt.Contains("buying NO is a loss") || farPrompt.Contains("so the event already happened settles"))
+        throw new Exception("a far market must not get the already-happened rule");
+    if (!farPrompt.Contains("still in the future") || !farPrompt.Contains("stale evidence"))
+        throw new Exception("a far market must be told its outcome is in the future and stale news is weak");
+    var nearPrompt = (string)typeof(ResearchJudge)
+        .GetMethod("BuildJudgePrompt", BindingFlags.NonPublic | BindingFlags.Static)!
+        .Invoke(null, [judgeMarket, .17, .6167, "NO", new List<NewsItem>(), 2.0])!;
+    if (!nearPrompt.Contains("buying NO is a loss") || nearPrompt.Contains("still in the future"))
+        throw new Exception("a near market must keep the already-happened rule");
+    if (ResearchJudge.DaysToResolution("2027-01-31") is not { } farDays || farDays < 30)
+        throw new Exception($"an end date 30+ days out must read as far away, got {ResearchJudge.DaysToResolution("2027-01-31")}");
+    if (ResearchJudge.DaysToResolution("") is not null)
+        throw new Exception("an unknown end date must stay unknown");
+
+    // The judge was re-asked up to 49 times about one market in a day: a cached
+    // verdict answers for six hours, expires after it, and a DENY keeps blocking.
+    var cacheDir = Path.Combine(Path.GetTempPath(), "hermes-verdict-" + Guid.NewGuid().ToString("N"));
+    var cache = new ResearchVerdictCache(Path.Combine(cacheDir, "research-verdicts.json"), 6.0);
+    if (cache.TryGet("m|NO", 1_700_000_000.0) is not null)
+        throw new Exception("an empty verdict cache must miss");
+    cache.Store("m|NO", new ResearchVerdict("DENY", 0.82, "event already happened", 7), 1_700_000_000.0);
+    var hit = cache.TryGet("m|NO", 1_700_000_000.0 + 5 * 3600);
+    if (hit is not { Verdict: "DENY" } || hit.NewsCount != 7)
+        throw new Exception($"a five-hour-old DENY must be served from the cache, got {hit?.Verdict}");
+    if (cache.TryGet("m|NO", 1_700_000_000.0 + 7 * 3600) is not null)
+        throw new Exception("a verdict older than six hours must not be served");
+    if (cache.TryGet("m|YES", 1_700_000_000.0) is not null)
+        throw new Exception("the cache must key on the side, not only the market");
+    cache.Store("m|NO", new ResearchVerdict("CONFIRM", 0.6, "news supports it", 4), 1_700_000_000.0 + 3600);
+    if (cache.TryGet("m|NO", 1_700_000_000.0 + 3600) is not { Verdict: "CONFIRM" })
+        throw new Exception("a newer verdict must replace the older one");
+    var reloaded = new ResearchVerdictCache(Path.Combine(cacheDir, "research-verdicts.json"), 6.0);
+    if (reloaded.TryGet("m|NO", 1_700_000_000.0 + 3600) is not { Verdict: "CONFIRM" })
+        throw new Exception("a verdict must survive a restart on disk");
+    Directory.Delete(cacheDir, true);
 }
 
 Console.WriteLine("Self-tests passed");

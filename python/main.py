@@ -1051,13 +1051,23 @@ def main():
 
                 # Research judge: news-based veto before execution (.NET parity)
                 if config.research_judge_enabled:
-                    from research_judge import fetch_news, judge_sync
-                    news = fetch_news(market.question, getattr(config, "research_max_news", 8))
-                    verdict = (judge_sync(config, market.question, signal_obj.side.value,
-                                          signal_obj.execution_price, estimate.fair_probability, news)
-                               if news else
-                               __import__("research_judge").ResearchVerdict("UNCLEAR", 0.0,
-                                                                           "no recent news found", 0))
+                    from research_judge import (build_judge_prompt, days_to_resolution,
+                                                fetch_news, get_cached_verdict,
+                                                judge_sync, store_verdict)
+                    verdict = get_cached_verdict(config.data_dir,
+                                                f"{market.condition_id}|{signal_obj.side.value}",
+                                                datetime.now(timezone.utc).timestamp())
+                    if verdict is None:
+                        news = fetch_news(market.question, getattr(config, "research_max_news", 8))
+                        verdict = (judge_sync(config, market.question, signal_obj.side.value,
+                                              signal_obj.execution_price, estimate.fair_probability, news,
+                                              days_to_resolution=days_to_resolution(market.end_date))
+                                   if news else
+                                   __import__("research_judge").ResearchVerdict("UNCLEAR", 0.0,
+                                                                               "no recent news found", 0))
+                        store_verdict(config.data_dir,
+                                      f"{market.condition_id}|{signal_obj.side.value}",
+                                      verdict, datetime.now(timezone.utc).timestamp())
                     log.info(
                         f"  [{i}/{len(eligible)}] RESEARCH {verdict.verdict} "
                         f"({verdict.confidence:.0%}, news={verdict.news_count}): {verdict.reason}"

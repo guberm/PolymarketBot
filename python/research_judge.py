@@ -8,6 +8,8 @@ from __future__ import annotations
 
 import json
 import urllib.parse
+from datetime import datetime, timezone
+from pathlib import Path
 import urllib.request
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass
@@ -50,8 +52,82 @@ def fetch_news(question: str, max_items: int = 8, timeout: float = 15.0) -> list
     return items
 
 
+CACHE_HOURS = 6.0
+NEAR_RESOLUTION_DAYS = 7
+NEAR_RULES = ("- This market resolves within a week or has no known date, so news that the "
+               "event already happened settles it.",
+               "- If the news shows the event already happened or the market is clearly stale, verdict = DENY.")
+FAR_RULES = ("- The question resolves later than a week from now, so its outcome is still in the future.",
+              "- News reporting the event happening now cannot settle a future question: weigh whether "
+              "it raises the YES chance, never treat it as the outcome.",
+              "- A ranking, poll or commentary older than two weeks is stale evidence for this question: "
+              "verdict = UNCLEAR unless the news is explicit and current.")
+NEAR_RESOLUTION_DAYS = 7
+CACHE_FILE = "research-verdicts.json"
+
+
+def days_to_resolution(end_date: str | None, now: float | None = None) -> float | None:
+    """Days until the market resolves, or None when the end date is unknown.
+
+    News that reports an event happening now only settles a question that resolves
+    within a week; a ranking from October says nothing about December 31.
+    """
+    if not end_date:
+        return None
+    text = str(end_date).strip().replace("Z", "+00:00")
+    try:
+        end = datetime.fromisoformat(text)
+    except ValueError:
+        return None
+    if end.tzinfo is None:
+        end = end.replace(tzinfo=timezone.utc)
+    now = now if now is not None else datetime.now(timezone.utc).timestamp()
+    return (end.timestamp() - now) / 86400.0
+
+
+def _cache_path(data_dir: str | Path) -> Path:
+    return Path(data_dir) / CACHE_FILE
+
+
+def load_verdict_cache(data_dir: str | Path) -> dict[str, dict]:
+    try:
+        raw = json.loads(_cache_path(data_dir).read_text())
+    except (OSError, ValueError):
+        return {}
+    return raw if isinstance(raw, dict) else {}
+
+
+def get_cached_verdict(data_dir: str | Path, key: str, now: float,
+                       ttl_hours: float = CACHE_HOURS) -> ResearchVerdict | None:
+    """A verdict for the same market and side answers for six hours."""
+    entry = load_verdict_cache(data_dir).get(key)
+    if not isinstance(entry, dict):
+        return None
+    age_hours = (now - float(entry.get("ts", 0))) / 3600.0
+    if age_hours < 0 or age_hours >= ttl_hours:
+        return None
+    return ResearchVerdict(str(entry.get("verdict", "UNCLEAR")),
+                           float(entry.get("confidence", 0.0)),
+                           str(entry.get("reason", "")),
+                           int(entry.get("news_count", 0)))
+
+
+def store_verdict(data_dir: str | Path, key: str, verdict: ResearchVerdict, now: float) -> None:
+    """Persist one verdict; a failed write must never stop a trade."""
+    cache = load_verdict_cache(data_dir)
+    cache[key] = {"ts": now, "verdict": verdict.verdict, "confidence": verdict.confidence,
+                  "reason": verdict.reason, "news_count": verdict.news_count}
+    try:
+        path = _cache_path(data_dir)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(cache))
+    except OSError:
+        pass
+
+
 def build_judge_prompt(market_question: str, side: str, market_price: float,
-                       fair_estimate: float, news: list[NewsItem]) -> str:
+                       fair_estimate: float, news: list[NewsItem],
+                       days_to_resolution: float | None = None) -> str:
     lines = [f"Market question: {market_question}",
              f"Our proposed trade: BUY {side} at market price {market_price:.1%} "
              f"(our ensemble fair estimate: {fair_estimate:.1%})",
@@ -62,7 +138,8 @@ def build_judge_prompt(market_question: str, side: str, market_price: float,
         "",
         "Instructions:",
         "- Base the verdict ONLY on the news items above. No outside knowledge.",
-        "- If the news shows the event already happened or the market is clearly stale, verdict = DENY.",
+        *(FAR_RULES if days_to_resolution is not None and days_to_resolution > NEAR_RESOLUTION_DAYS
+          else NEAR_RULES),
         "- If the news supports our trade direction, verdict = CONFIRM.",
         "- If the news is silent or ambiguous on the question, verdict = UNCLEAR.",
         'Return strict JSON: {"verdict":"CONFIRM|DENY|UNCLEAR","confidence":0.0,"reason":"one sentence"}',
@@ -93,10 +170,12 @@ async def judge_async(client: httpx.AsyncClient, api_key: str, model: str,
 
 
 def judge_sync(config, market_question: str, side: str, market_price: float,
-               fair_estimate: float, news: list[NewsItem]) -> ResearchVerdict:
+               fair_estimate: float, news: list[NewsItem],
+               days_to_resolution: float | None = None) -> ResearchVerdict:
     """Synchronous one-shot judge (the live loop is sync). Fail-open to UNCLEAR."""
     try:
-        prompt = build_judge_prompt(market_question, side, market_price, fair_estimate, news)
+        prompt = build_judge_prompt(market_question, side, market_price, fair_estimate, news,
+                                    days_to_resolution)
         model = getattr(config, "anthropic_model", None) or "claude-sonnet-4-6"
         data = {
             "model": model, "max_tokens": 512, "temperature": 0.0,
