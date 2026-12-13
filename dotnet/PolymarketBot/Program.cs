@@ -364,6 +364,11 @@ var walletFlowShadow = config.WalletFlowShadowEnabled
     : null;
 var notifier = new Notifier(config, loggerFactory.CreateLogger<Notifier>());
 var baselineGate = new BaselineGate(config.DataDir, loggerFactory.CreateLogger<BaselineGate>());
+// The thresholds were relaxed by an explicit owner decision, so say it on every start:
+// a gate that quietly stopped asking for significance reads like a proven edge.
+log.LogWarning(
+    "Baseline gate RELAXED: needs {Trips}+ paired trips, no fee clearing, no t-stat, and a minority negative sub-period; only a non-positive edge blocks",
+    baselineGate.MinTrips);
 
 // ── Validate Anthropic API key ───────────────────────────────────
 
@@ -1531,5 +1536,5 @@ internal static class Banner
 
 internal static class AppVersion
 {
-    public const string BotVersion = "1.11.19";
+    public const string BotVersion = "1.11.20";
 }

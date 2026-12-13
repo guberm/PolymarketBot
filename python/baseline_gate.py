@@ -30,7 +30,9 @@ from typing import Iterable
 PRICE_HISTORY_RETENTION_DAYS = 45
 
 # Paired t-stat the journal must reach before entries unlock.
-MIN_PAIRED_T = 2.0
+# Relaxed to zero on 2026-12-13 by an explicit owner decision: the gate now only
+# refuses a negative paired mean, so it no longer asks for statistical significance.
+MIN_PAIRED_T = 0.0
 
 # Contiguous time buckets the paired trips are split into.
 SUB_PERIODS = 3
@@ -288,10 +290,10 @@ def block_reason(stats: EdgeStats) -> str:
             f"only {stats.count} paired trips "
             f"(need {MIN_TRIPS_PER_SUB_PERIOD * SUB_PERIODS} across {SUB_PERIODS} sub-periods)"
         )
-    if stats.paired_diff <= stats.mean_fee_usd + 1e-9:
+    if stats.paired_diff <= 1e-9:
         return (
-            f"paired {stats.paired_diff:+.3f} USD/trip does not clear the fee "
-            f"${stats.mean_fee_usd:.3f}"
+            f"paired {stats.paired_diff:+.3f} USD/trip is not positive "
+            f"(fee ${stats.mean_fee_usd:.3f} no longer applies)"
         )
     if stats.t_stat < MIN_PAIRED_T - 1e-9:
         return (
@@ -303,16 +305,17 @@ def block_reason(stats: EdgeStats) -> str:
     if stats.smallest_sub_period < MIN_TRIPS_PER_SUB_PERIOD:
         return f"a sub-period holds only {stats.smallest_sub_period} trips (need {MIN_TRIPS_PER_SUB_PERIOD})"
     weakest = min(stats.sub_period_means)
-    if weakest <= 0:
+    if weakest <= 0 and all(mean <= 0 for mean in stats.sub_period_means):
         return (
-            f"weakest sub-period mean {weakest:+.3f} USD/trip is not positive "
-            "(the sign flips inside the sample)"
+            f"every sub-period mean is negative (worst {weakest:+.3f} USD/trip); "
+            "a single negative third no longer blocks"
         )
     return ""
 
 
 def should_block(stats: EdgeStats) -> bool:
-    """Block unless the paired edge clears the fee, t 2, and every sub-period sign."""
+    """Block only a non-positive paired edge, a negative t-stat, or a sample negative
+    in every sub-period (relaxed on 2026-12-13 by an explicit owner decision)."""
     return bool(block_reason(stats))
 
 

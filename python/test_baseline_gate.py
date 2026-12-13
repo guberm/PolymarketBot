@@ -75,24 +75,28 @@ class ShouldBlockTests(unittest.TestCase):
             smallest_sub_period,
         )
 
-    def test_edge_below_fee_blocks(self) -> None:
-        stats = self._stats(paired_diff=0.2)
-        self.assertTrue(should_block(stats))
-        self.assertIn("does not clear the fee", baseline_gate.block_reason(stats))
+    def test_edge_below_fee_no_longer_blocks(self) -> None:
+        stats = self._stats(paired_diff=0.01, t_stat=0.1)
+        self.assertFalse(should_block(stats))
 
-    def test_edge_on_the_fee_boundary_blocks(self) -> None:
-        stats = self._stats(paired_diff=0.31)
+    def test_non_positive_edge_blocks(self) -> None:
+        stats = self._stats(paired_diff=0.0)
         self.assertTrue(should_block(stats))
+        self.assertIn("is not positive", baseline_gate.block_reason(stats))
 
-    def test_thin_t_stat_blocks(self) -> None:
-        stats = self._stats(t_stat=1.4)
+    def test_negative_t_stat_blocks(self) -> None:
+        stats = self._stats(t_stat=-1.0)
         self.assertTrue(should_block(stats))
         self.assertIn("t-stat", baseline_gate.block_reason(stats))
 
-    def test_sub_period_sign_flip_blocks(self) -> None:
+    def test_a_single_negative_sub_period_no_longer_blocks(self) -> None:
         stats = self._stats(sub_period_means=(0.9, -0.7, 0.3))
+        self.assertFalse(should_block(stats))
+
+    def test_every_negative_sub_period_blocks(self) -> None:
+        stats = self._stats(sub_period_means=(-0.9, -0.7, -0.3))
         self.assertTrue(should_block(stats))
-        self.assertIn("sign flips", baseline_gate.block_reason(stats))
+        self.assertIn("every sub-period mean is negative", baseline_gate.block_reason(stats))
 
     def test_small_sub_period_blocks(self) -> None:
         stats = self._stats(smallest_sub_period=2)

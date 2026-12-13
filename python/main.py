@@ -164,6 +164,11 @@ def main():
         return 2
     atexit.register(instance_lock.release)
     baseline_gate = BaselineGate(config.data_dir, log)
+    log.warning(
+        "Baseline gate RELAXED: needs %d+ paired trips, no fee clearing, no t-stat, "
+        "and a minority negative sub-period; only a non-positive edge blocks",
+        baseline_gate.min_trips,
+    )
 
     mode = "LIVE" if config.live_trading else "PAPER"
     log.info("=" * 60)

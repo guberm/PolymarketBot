@@ -188,20 +188,27 @@ var (mixedBot, _, mixedCount, _, _) = BaselineGate.Compare(mixedTrips, gateHisto
 if (mixedCount != 1 || Math.Abs(mixedBot - 0.2) > 1e-9)
     throw new Exception($"a trip without a price path must not enter the bot mean, got {mixedBot} x {mixedCount}");
 
-// The gate needs the paired edge over the fee, a paired t-stat of 2, and the same
-// sign in every sub-period; any one of them alone does not unlock live entries.
+// Relaxed on 2026-12-13: the gate only refuses a non-positive paired edge, a
+// negative t-stat, or a sample that is negative in every sub-period. An edge below
+// the round-trip fee no longer blocks, so pin exactly that relaxation.
 var passStats = new BaselineGate.EdgeStats(0.5, 0.05, 9, 0.4, 0.31, 8.0, new[] { 0.4, 0.4, 0.4 }, 3);
 if (BaselineGate.ShouldBlock(passStats, out var passReason))
-    throw new Exception($"a paired edge above the fee at t 8 with a steady sign must pass, got '{passReason}'");
-var belowFee = passStats with { PairedDiff = 0.2 };
-if (!BaselineGate.ShouldBlock(belowFee, out var feeReason) || !feeReason.Contains("does not clear the fee"))
-    throw new Exception($"an edge below the fee must block on the fee clause, got '{feeReason}'");
-var thinT = passStats with { TStat = 1.4 };
+    throw new Exception($"a positive paired edge at t 8 with a steady sign must pass, got '{passReason}'");
+var belowFee = passStats with { PairedDiff = 0.01, MeanFeeUsd = 0.31, TStat = 0.1 };
+if (BaselineGate.ShouldBlock(belowFee, out var relaxedReason))
+    throw new Exception($"an edge below the fee must no longer block the gate, got '{relaxedReason}'");
+var noEdge = passStats with { PairedDiff = 0.0 };
+if (!BaselineGate.ShouldBlock(noEdge, out var feeReason) || !feeReason.Contains("is not positive"))
+    throw new Exception($"a zero paired edge must block on the fee clause, got '{feeReason}'");
+var thinT = passStats with { TStat = -1.0 };
 if (!BaselineGate.ShouldBlock(thinT, out var tReason) || !tReason.Contains("t-stat"))
-    throw new Exception($"a paired t-stat below 2 must block, got '{tReason}'");
-var signFlip = passStats with { SubPeriodMeans = new[] { 0.9, -0.7, 0.3 } };
-if (!BaselineGate.ShouldBlock(signFlip, out var signReason) || !signReason.Contains("sign flips"))
-    throw new Exception($"a sub-period with a negative mean must block, got '{signReason}'");
+    throw new Exception($"a negative paired t-stat must block, got '{tReason}'");
+var signFlip = passStats with { SubPeriodMeans = new[] { -0.9, -0.7, -0.3 } };
+if (!BaselineGate.ShouldBlock(signFlip, out var signReason) || !signReason.Contains("every sub-period mean is negative"))
+    throw new Exception($"a sample negative in every sub-period must block, got '{signReason}'");
+var mixedSign = passStats with { SubPeriodMeans = new[] { 0.9, -0.7, 0.3 } };
+if (BaselineGate.ShouldBlock(mixedSign, out var mixedReason))
+    throw new Exception($"a single negative sub-period must no longer block, got '{mixedReason}'");
 var fewInBucket = passStats with { SmallestSubPeriod = 2 };
 if (!BaselineGate.ShouldBlock(fewInBucket, out var sizeReason) || !sizeReason.Contains("a sub-period holds only"))
     throw new Exception($"a sub-period with 2 trips must block, got '{sizeReason}'");

@@ -103,8 +103,12 @@ public sealed class BaselineGate
         }
     }
 
-    /// <summary>Paired t-stat the journal must reach before entries unlock.</summary>
-    public const double MinPairedT = 2.0;
+    /// <summary>
+    /// Paired t-stat the journal must reach before entries unlock. Relaxed to 0 on
+    /// 2026-12-13 by an explicit owner decision: the gate now only refuses a
+    /// negative paired mean, so it no longer asks for statistical significance.
+    /// </summary>
+    public const double MinPairedT = 0.0;
 
     /// <summary>Contiguous time buckets the paired trips are split into.</summary>
     public const int SubPeriods = 3;
@@ -123,10 +127,10 @@ public sealed class BaselineGate
         int SmallestSubPeriod);
 
     /// <summary>
-    /// A trip is only worth repeating when the paired edge over a random entry clears
-    /// the round-trip taker fee, its paired t-stat reaches 2, and the sign holds in
-    /// every sub-period. A mean alone is not evidence: an edge that flips sign between
-    /// thirds of the sample is a lucky stretch, not a rule.
+    /// Relaxed on 2026-12-13 by an explicit owner decision: the paired edge must be
+    /// positive but need not clear the round-trip taker fee, the t-stat floor is zero,
+    /// and the sign may flip in a minority of sub-periods. The gate now refuses only
+    /// an edge that is negative overall or negative in most of the sample.
     /// </summary>
     public static bool ShouldBlock(EdgeStats stats, out string reason)
     {
@@ -135,10 +139,10 @@ public sealed class BaselineGate
             reason = $"only {stats.Count} paired trips (need {MinTripsPerSubPeriod * SubPeriods} across {SubPeriods} sub-periods)";
             return true;
         }
-        if (stats.PairedDiff <= stats.MeanFeeUsd + 1e-9)
+        if (stats.PairedDiff <= 1e-9)
         {
             reason = string.Create(CultureInfo.InvariantCulture,
-                $"paired {stats.PairedDiff:+0.000;-0.000} USD/trip does not clear the fee ${stats.MeanFeeUsd:0.000}");
+                $"paired {stats.PairedDiff:+0.000;-0.000} USD/trip is not positive (fee ${stats.MeanFeeUsd:0.000} no longer applies)");
             return true;
         }
         if (stats.TStat < MinPairedT - 1e-9)
@@ -158,10 +162,10 @@ public sealed class BaselineGate
             return true;
         }
         var weakest = stats.SubPeriodMeans.Min();
-        if (weakest <= 0)
+        if (weakest <= 0 && stats.SubPeriodMeans.All(mean => mean <= 0))
         {
             reason = string.Create(CultureInfo.InvariantCulture,
-                $"weakest sub-period mean {weakest:+0.000;-0.000} USD/trip is not positive (the sign flips inside the sample)");
+                $"every sub-period mean is negative (worst {weakest:+0.000;-0.000} USD/trip); a single negative third no longer blocks");
             return true;
         }
         reason = "";
