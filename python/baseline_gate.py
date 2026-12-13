@@ -323,7 +323,7 @@ class BaselineGate:
         self,
         data_dir: str | Path,
         log: logging.Logger | None = None,
-        min_trips: int = 20,
+        min_trips: int = 18,
         window_days: float = 30.0,
     ) -> None:
         self._data_dir = data_dir
@@ -332,6 +332,11 @@ class BaselineGate:
         self._window_days = max(1.0, window_days)
         self.blocked = False
         self.reason = ""
+
+    @property
+    def min_trips(self) -> int:
+        """Minimum paired trips the gate needs before it will judge an edge."""
+        return self._min_trips
 
     def evaluate(self, now_seconds: float, round_trip_fee_rate: float = 0.0) -> None:
         try:

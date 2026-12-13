@@ -230,6 +230,15 @@ var orderedStats = BaselineGate.Analyse(orderedTrips, gateHistory);
 if (orderedStats.Count != 6 || orderedStats.SubPeriodMeans.Count != 3 || double.IsNaN(orderedStats.TStat))
     throw new Exception($"Analyse must pair 6 trips into 3 sub-periods with a t-stat, got {orderedStats.Count} / {orderedStats.SubPeriodMeans.Count} / {orderedStats.TStat}");
 
+// The coverage floor is 18 paired trips: the live journal holds 27 closed trades
+// and only 18 of them have a price path, so the gate must judge those 18 rather
+// than refuse for coverage alone.
+var floorDir = Path.Combine(Path.GetTempPath(), "hermes-floor-" + Guid.NewGuid().ToString("N"));
+Directory.CreateDirectory(floorDir);
+if (new BaselineGate(floorDir, loggerFactory.CreateLogger<BaselineGate>()).MinTrips != 18)
+    throw new Exception("BaselineGate must need 18 paired trips, not 20");
+Directory.Delete(floorDir, true);
+
 // A journal whose trips mostly have no price path cannot prove an edge over random
 // entry, so the gate must keep entries blocked rather than fail open on the subset.
 var gateDir = Path.Combine(Path.GetTempPath(), "hermes-gate-" + Guid.NewGuid().ToString("N"));

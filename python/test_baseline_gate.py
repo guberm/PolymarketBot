@@ -168,6 +168,12 @@ class GateTests(unittest.TestCase):
             self.assertFalse(gate.blocked)
             self.assertIn("only 0 closed trades", gate.reason)
 
+    def test_coverage_floor_is_eighteen_paired_trips(self) -> None:
+        with tempfile.TemporaryDirectory() as raw:
+            gate = BaselineGate(raw)
+            self.assertEqual(gate.min_trips, 18)
+            self.assertEqual(BaselineGate(raw, min_trips=20).min_trips, 20)
+
     def test_record_price_writes_the_observed_path(self) -> None:
         with tempfile.TemporaryDirectory() as raw:
             baseline_gate.record_price(raw, "m1", 0.42, 1_700_000_000.0)

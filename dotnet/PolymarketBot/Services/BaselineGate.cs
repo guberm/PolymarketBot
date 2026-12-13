@@ -24,7 +24,7 @@ public sealed class BaselineGate
     private readonly int _minTrips;
     private readonly double _windowDays;
 
-    public BaselineGate(string dataDir, ILogger<BaselineGate> log, int minTrips = 20, double windowDays = 30.0)
+    public BaselineGate(string dataDir, ILogger<BaselineGate> log, int minTrips = 18, double windowDays = 30.0)
     {
         _dataDir = dataDir;
         _log = log;
@@ -33,6 +33,9 @@ public sealed class BaselineGate
     }
 
     public bool Blocked { get; private set; }
+
+    /// <summary>Minimum closed trips the gate needs before it will judge an edge.</summary>
+    public int MinTrips => _minTrips;
     public string Reason { get; private set; } = "";
 
     public void RecordPrice(string conditionId, double yesPrice, double nowSeconds)
