@@ -1025,6 +1025,13 @@ while (!cts.Token.IsCancellationRequested)
         log.LogInformation("Scanning markets...");
         Con("SCAN: fetching markets...");
         var markets = await scanner.ScanAsync(cts.Token);
+        // Record one observed YES price for EVERY scanned market, before any
+        // eligibility or estimate gate. A market whose estimate was rejected, whose
+        // position is already held, or that we could not afford still traded, and the
+        // baseline comparison needs its path to price the closed trips.
+        baselineGate.RecordScan(
+            markets.Select(m => (m.ConditionId, m.OutcomeYesPrice)),
+            DateTimeOffset.UtcNow.ToUnixTimeSeconds());
         var eligible = markets.Take(config.MarketsPerCycle).ToList();
         if (kalshiShadow is not null)
             await kalshiShadow.RefreshAsync(cts.Token);
@@ -1153,8 +1160,6 @@ while (!cts.Token.IsCancellationRequested)
             var walletFlowReference = walletFlowShadow is not null
                 ? await walletFlowShadow.LookupAsync(market, cts.Token)
                 : null;
-            baselineGate.RecordPrice(market.ConditionId, market.OutcomeYesPrice,
-                DateTimeOffset.UtcNow.ToUnixTimeSeconds());
 
             // Only halt if total portfolio value (not just free USDC) is depleted
             if (portfolio.Equity() < 1.0)
@@ -1526,5 +1531,5 @@ internal static class Banner
 
 internal static class AppVersion
 {
-    public const string BotVersion = "1.11.16";
+    public const string BotVersion = "1.11.17";
 }

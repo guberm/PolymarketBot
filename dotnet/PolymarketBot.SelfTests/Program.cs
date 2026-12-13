@@ -248,6 +248,27 @@ if (!fewPairedGate.Blocked || !fewPairedGate.Reason.Contains("price path"))
     throw new Exception($"a journal without price paths must stay blocked, got {fewPairedGate.Blocked} / {fewPairedGate.Reason}");
 Directory.Delete(gateDir, true);
 
+// Every scanned market gets a price point, whatever happens to its estimate: the
+// scan-level recorder runs before any estimate or eligibility gate, so a market
+// whose estimates are all rejected or whose position is already held still has a
+// path when its closed trip needs pricing.
+var scanDir = Path.Combine(Path.GetTempPath(), "hermes-scan-" + Guid.NewGuid().ToString("N"));
+Directory.CreateDirectory(scanDir);
+var scanGate = new BaselineGate(scanDir, loggerFactory.CreateLogger<BaselineGate>(), minTrips: 2);
+scanGate.RecordScan(new[] { ("rejected", 0.42), ("held", 0.61), ("", 0.5), ("bad", 1.0) }, 1_700_000_000.0);
+scanGate.RecordScan(new[] { ("rejected", 0.47), ("held", 0.58) }, 1_700_000_600.0);
+var scanPoints = File.ReadAllLines(Path.Combine(scanDir, "price-history.jsonl"))
+    .Select(line => JsonDocument.Parse(line).RootElement)
+    .GroupBy(row => row.GetProperty("cid").GetString()!)
+    .ToDictionary(group => group.Key, group => group.Select(row => row.GetProperty("yes").GetDouble()).ToList());
+if (scanPoints.Count != 2)
+    throw new Exception($"scan-level recording must write every scanned market, got {scanPoints.Count} markets");
+if (scanPoints["rejected"].Count != 2 || scanPoints["rejected"][1] != 0.47)
+    throw new Exception($"a market with a rejected estimate must still record each scan, got {string.Join(',', scanPoints["rejected"])}");
+if (scanPoints["held"].Count != 2)
+    throw new Exception($"a held market must still record each scan, got {scanPoints["held"].Count} points");
+Directory.Delete(scanDir, true);
+
 // The journal records a trip both ways: gross PnL from the two fills, both taker
 // fees and the net that remains, so a gross row is never read as a net one.
 var tripEcon = TripEconomics.Compute(0.4, 0.3, 10, 0.0432);

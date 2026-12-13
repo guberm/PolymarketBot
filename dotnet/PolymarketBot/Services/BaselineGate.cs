@@ -48,6 +48,17 @@ public sealed class BaselineGate
         catch (Exception ex) { _log.LogDebug("Price history not written: {Err}", ex.Message); }
     }
 
+    /// <summary>
+    /// Record one observed price per scanned market. Call this BEFORE any estimate or
+    /// eligibility gate: a closed trip needs a price path even when its market's estimate
+    /// was rejected, its position is already held, or the cycle could not afford it.
+    /// </summary>
+    public void RecordScan(IEnumerable<(string ConditionId, double YesPrice)> markets, double nowSeconds)
+    {
+        foreach (var (conditionId, yesPrice) in markets)
+            RecordPrice(conditionId, yesPrice, nowSeconds);
+    }
+
     public void Evaluate(double nowSeconds, double roundTripFeeRate = 0)
     {
         try
