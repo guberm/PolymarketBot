@@ -93,7 +93,9 @@ public sealed class BaselineGate
             if (Blocked)
                 _log.LogWarning("BASELINE GATE: no proven edge over random entry - {Rule}; {Reason}; new live entries blocked", rule, Reason);
             else
-                _log.LogInformation("Baseline gate: proven edge over random entry after fees - {Reason}", Reason);
+                // Say what the relaxed gate actually checked: a positive paired edge,
+                // not a fee-clearing or statistically significant one.
+                _log.LogInformation("Baseline gate: positive paired edge, thresholds relaxed - {Reason}", Reason);
         }
         catch (Exception ex)
         {

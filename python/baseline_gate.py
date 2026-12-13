@@ -374,7 +374,7 @@ class BaselineGate:
                     f"BASELINE GATE: no proven edge over random entry - {rule}; {self.reason}; new live entries blocked"
                 )
             else:
-                self._info(f"Baseline gate: proven edge over random entry after fees - {self.reason}")
+                self._info(f"Baseline gate: positive paired edge, thresholds relaxed - {self.reason}")
         except Exception as error:  # noqa: BLE001 - the gate must never stop the scan
             self.blocked = False
             self.reason = f"gate failed open: {error}"
