@@ -1,10 +1,12 @@
 """Trade execution — paper trading and live Polymarket CLOB orders."""
 
+import inspect
 import json
 import logging
 import os
+import re
 import time
-from typing import Optional
+from typing import Any, Optional
 from uuid import uuid4
 
 import requests
@@ -105,6 +107,20 @@ class PaperTrader:
         return self.execute_sell(exit_signal, portfolio)
 
 
+def _optional_builder_config(clob_client_cls: Any) -> Any:
+    """Build opt-in py-clob-client-v2 BuilderConfig when POLY_BUILDER_CODE is set."""
+    raw_code = os.getenv("POLY_BUILDER_CODE", "").strip()
+    if not re.fullmatch(r"0x[0-9a-fA-F]{64}", raw_code) or raw_code.lower() == "0x" + "0" * 64:
+        return None
+    if "builder_config" not in inspect.signature(clob_client_cls.__init__).parameters:
+        return None
+    try:
+        from py_clob_client_v2.clob_types import BuilderConfig
+    except ImportError:
+        return None
+    return BuilderConfig(builder_code=raw_code.lower())
+
+
 class LiveTrader:
     """Real execution via the Polymarket CLOB V2 API."""
 
@@ -124,14 +140,19 @@ class LiveTrader:
                 api_passphrase=config.polymarket_api_passphrase,
             )
 
-        self.client = ClobClient(
-            host=config.clob_host,
-            key=config.polymarket_private_key or None,
-            chain_id=config.polymarket_chain_id,
-            creds=creds,
-            signature_type=config.polymarket_signature_type,
-            funder=config.polymarket_funder_address or None,
-        )
+        client_kwargs: dict[str, Any] = {
+            "host": config.clob_host,
+            "key": config.polymarket_private_key or None,
+            "chain_id": config.polymarket_chain_id,
+            "creds": creds,
+            "signature_type": config.polymarket_signature_type,
+            "funder": config.polymarket_funder_address or None,
+        }
+        builder_cfg = _optional_builder_config(ClobClient)
+        if builder_cfg is not None:
+            client_kwargs["builder_config"] = builder_cfg
+
+        self.client = ClobClient(**client_kwargs)
 
         if creds is None:
             self.client.set_api_creds(self.client.create_or_derive_api_key())
