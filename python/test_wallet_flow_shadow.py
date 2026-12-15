@@ -52,8 +52,9 @@ class WalletFlowShadowTests(unittest.TestCase):
 
         result = WalletFlowShadow(config, now_fn=lambda: 1000).lookup(market())
 
+        # Data API v2 unified the filter on `condition` (v1 used `market`).
         self.assertEqual(get.call_args.kwargs["params"], {
-            "market": condition_id,
+            "condition": condition_id,
             "start": 400,
             "end": 1000,
             "limit": 123,
