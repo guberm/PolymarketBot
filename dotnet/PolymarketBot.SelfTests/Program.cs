@@ -1273,6 +1273,95 @@ Directory.Delete(breakerDir, true);
     Directory.Delete(cacheDir, true);
 }
 
+// End-to-end paper cycle: Gamma scan -> CLOB book -> estimate -> buy -> resolution -> restart.
+// Only the HTTP layer is faked; the scanner, estimator, portfolio, paper trader and
+// persistence are the production classes.
+{
+    var e2eDir = Path.Combine(Path.GetTempPath(), $"hermes-e2e-{Guid.NewGuid():N}");
+    var e2eCondition = "0x" + new string('a', 64);
+    var e2eHandler = new E2eHandler { ConditionId = e2eCondition };
+    using var e2eHttp = new HttpClient(e2eHandler);
+    var e2eConfig = new BotConfig
+    {
+        DataDir = e2eDir, InitialBankroll = 1000, AiProvider = "openai",
+        OpenAiApiKey = "e2e-test-key", OpenAiApiHost = "https://e2e.test",
+        GammaApiHost = "https://e2e.test", ClobHost = "https://e2e.test",
+        EnsembleSize = 1, MultiProvider = false, AnthropicEnabled = false,
+        GeminiEnabled = false, OpenRouterEnabled = false, AzureOpenAiEnabled = false,
+        JevEnabled = false, CustomEnabled = false, MinEdge = 0.05,
+        KellyFraction = 0.15, MaxPositionPct = 0.15, ResearchJudgeEnabled = false,
+        KalshiShadowEnabled = false, WalletFlowShadowEnabled = false, BookStreamEnabled = false,
+    };
+    var e2eScanner = new MarketScanner(e2eConfig, e2eHttp, loggerFactory.CreateLogger<MarketScanner>());
+    var e2eMarkets = await e2eScanner.ScanAsync();
+    if (e2eMarkets.Count != 1 || e2eMarkets[0].ConditionId != e2eCondition)
+        throw new Exception($"E2E scan must return the one staged market, got {e2eMarkets.Count}");
+    var e2eMarket = e2eMarkets[0];
+
+    var e2eEstimator = new Estimator(e2eConfig, e2eHttp, loggerFactory.CreateLogger<Estimator>());
+    var e2eEstimate = await e2eEstimator.EstimateAsync(e2eMarket);
+    if (e2eEstimate is null || Math.Abs(e2eEstimate.FairProbability - 0.80) > 1e-9)
+        throw new Exception($"E2E estimate must read 0.80 from the model reply, got {e2eEstimate?.FairProbability}");
+
+    var e2ePortfolio = new Portfolio(e2eConfig, loggerFactory.CreateLogger<Portfolio>());
+    var e2eSignal = e2ePortfolio.GenerateSignal(e2eMarket, e2eEstimate);
+    if (e2eSignal is null || e2eSignal.Side != Side.YES)
+        throw new Exception("E2E: fair 0.80 vs YES 0.45 must produce a YES signal");
+    var e2eQuote = await e2eScanner.GetBuyQuoteAsync(e2eMarket.TokenIdYes, e2eSignal.PositionSizeUsd);
+    if (e2eQuote is null)
+        throw new Exception("E2E: the staged CLOB book must return a quote");
+    var e2eFill = e2eQuote.Value;
+    if (!e2eFill.Complete || Math.Abs(e2eFill.Vwap - 0.46) > 1e-9)
+        throw new Exception($"E2E book quote must fill at the 0.46 ask, got {e2eFill.Vwap} complete={e2eFill.Complete}");
+    var e2eRepriced = e2ePortfolio.RepriceSignal(e2eSignal, e2eFill.Vwap, e2eFill.WorstPrice, e2eFill.AgeSeconds);
+    if (e2eRepriced is null)
+        throw new Exception("E2E: the repriced signal must exist");
+    if (e2eRepriced.Edge <= e2eConfig.MinEdge || !e2ePortfolio.CheckRisk(e2eRepriced))
+        throw new Exception("E2E: the repriced signal must pass the risk gate");
+    var e2eTrade = await new PaperTrader().ExecuteAsync(e2eRepriced, e2ePortfolio);
+    if (e2eTrade is null)
+        throw new Exception("E2E: paper trader must return a trade");
+    if (!e2eTrade.IsPaper || e2eTrade.Shares <= 0)
+        throw new Exception("E2E: paper trader must open a position without exchange access");
+    if (Math.Abs(e2ePortfolio.Bankroll - (1000 - e2eTrade.SizeUsd)) > 1e-6)
+        throw new Exception($"E2E bankroll must drop by the trade size, got {e2ePortfolio.Bankroll}");
+    PersistenceService.AppendTrade(e2eTrade, e2eDir);
+    PersistenceService.AppendEstimateEvaluation(e2eMarket, e2eEstimate, e2eRepriced,
+        "openai", "buy", "edge", e2eDir);
+
+    e2eHandler.Closed = true;
+    var e2eResolutions = await e2eScanner.CheckMarketResolutionsAsync([e2eCondition]);
+    if (e2eResolutions[e2eCondition] is not { } e2eResolution
+        || !e2eResolution.TryGetValue("winning_side", out var e2eWinner) || e2eWinner != "YES")
+        throw new Exception("E2E resolution must report the staged YES winner");
+    var e2ePosition = e2ePortfolio.Positions[0];
+    var e2ePnl = e2ePortfolio.ResolvePosition(e2eCondition, e2ePosition.Side == Side.YES);
+    if (Math.Abs(e2ePnl - (e2ePosition.Shares - e2ePosition.SizeUsd)) > 1e-6 || e2ePortfolio.Positions.Count != 0)
+        throw new Exception($"E2E resolution payout must equal shares minus cost, got {e2ePnl}");
+    PersistenceService.AppendTrade(new Trade
+    {
+        TradeId = "e2e-exit", ConditionId = e2eCondition, Question = e2ePosition.Question,
+        Side = e2ePosition.Side, Action = TradeAction.SELL, Price = 1.0,
+        SizeUsd = e2ePosition.SizeUsd, Shares = e2ePosition.Shares, Timestamp = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() / 1000.0,
+        IsPaper = true, Rationale = "Market resolved: WON", ExitReason = "resolved_won",
+    }, e2eDir);
+    PersistenceService.SaveSnapshot(e2ePortfolio.Snapshot(), e2eDir);
+
+    var e2eSnapshot = PersistenceService.LoadSnapshot(e2eDir);
+    if (e2eSnapshot is null) throw new Exception("E2E restart must find the saved snapshot");
+    var e2eRestarted = new Portfolio(e2eConfig, loggerFactory.CreateLogger<Portfolio>(), e2eSnapshot);
+    if (e2eRestarted.Positions.Count != 0
+        || Math.Abs(e2eRestarted.Bankroll - e2ePortfolio.Bankroll) > 1e-6
+        || Math.Abs(e2eRestarted.TotalRealizedPnl - e2ePnl) > 1e-6)
+        throw new Exception("E2E restart must restore the post-resolution bankroll and PnL");
+    var e2eTrades = File.ReadAllLines(Path.Combine(e2eDir, "trades.jsonl"));
+    var e2eEstimates = File.ReadAllLines(Path.Combine(e2eDir, "estimates.jsonl"));
+    if (e2eTrades.Length != 2 || !e2eTrades[0].Contains("\"action\":\"BUY\"") && !e2eTrades[0].Contains("\"action\": \"BUY\"")
+        || e2eEstimates.Length != 1)
+        throw new Exception($"E2E journal files must hold 2 trades and 1 estimate, got {e2eTrades.Length}/{e2eEstimates.Length}");
+    Directory.Delete(e2eDir, true);
+}
+
 Console.WriteLine("Self-tests passed");
 
 sealed class StaticResponseHandler(string body) : HttpMessageHandler
@@ -1464,4 +1553,86 @@ sealed class BookResponseHandler : HttpMessageHandler
             Content = new StringContent("""{"bids":[{"price":"0.5","size":"100"}],"asks":[],"timestamp":"0"}"""),
         };
     }
+}
+
+// Routes the production endpoints for the end-to-end paper cycle.
+sealed class E2eHandler : HttpMessageHandler
+{
+    public required string ConditionId { get; init; }
+    public bool Closed { get; set; }
+
+    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+    {
+        var uri = request.RequestUri!.ToString();
+        if (uri.Contains("/events"))
+        {
+            var endDate = DateTimeOffset.UtcNow.AddDays(20).ToString("yyyy-MM-ddTHH:mm:ssZ");
+            var market = new Dictionary<string, object?>
+            {
+                ["conditionId"] = ConditionId,
+                ["question"] = "Will the Fed leave rates unchanged in March 2026?",
+                ["description"] = "Resolves YES if the target range is unchanged after the meeting.",
+                ["outcomes"] = "[\"Yes\",\"No\"]",
+                ["outcomePrices"] = "[\"0.45\",\"0.55\"]",
+                ["clobTokenIds"] = "[\"tok-yes-e2e\",\"tok-no-e2e\"]",
+                ["liquidity"] = 50_000, ["volume"] = 200_000, ["volume24hr"] = 50_000,
+                ["bestBid"] = 0.44, ["bestAsk"] = 0.46, ["endDate"] = endDate,
+                ["active"] = true, ["closed"] = false,
+            };
+            var events = new[] { new Dictionary<string, object?>
+            {
+                ["title"] = "Fed decision in March 2026",
+                ["slug"] = "fed-decision-in-march-2026",
+                ["description"] = "Fed interest-rate decision",
+                ["markets"] = new[] { market },
+            } };
+            return Json(System.Text.Json.JsonSerializer.Serialize(events));
+        }
+        if (uri.Contains("/book"))
+        {
+            var book = new Dictionary<string, object?>
+            {
+                ["bids"] = new[] { new Dictionary<string, object?> { ["price"] = "0.44", ["size"] = "500" } },
+                ["asks"] = new[]
+                {
+                    new Dictionary<string, object?> { ["price"] = "0.46", ["size"] = "500" },
+                    new Dictionary<string, object?> { ["price"] = "0.47", ["size"] = "1000" },
+                },
+                ["timestamp"] = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds().ToString(),
+            };
+            return Json(System.Text.Json.JsonSerializer.Serialize(book));
+        }
+        if (uri.Contains("/v1/chat/completions"))
+        {
+            var content = System.Text.Json.JsonSerializer.Serialize(new
+            {
+                probability = 0.80, reasoning = "Polymarket prices an unchanged Fed.",
+            });
+            var reply = new
+            {
+                choices = new[] { new { message = new { content } } },
+                usage = new { prompt_tokens = 120, completion_tokens = 40 },
+            };
+            return Json(System.Text.Json.JsonSerializer.Serialize(reply));
+        }
+        if (uri.Contains("/markets/"))
+        {
+            var payload = Closed
+                ? new Dictionary<string, object?>
+                {
+                    ["closed"] = true,
+                    ["tokens"] = new object[]
+                    {
+                        new Dictionary<string, object?> { ["outcome"] = "Yes", ["winner"] = true, ["token_id"] = "tok-yes-e2e" },
+                        new Dictionary<string, object?> { ["outcome"] = "No", ["winner"] = false, ["token_id"] = "tok-no-e2e" },
+                    },
+                }
+                : new Dictionary<string, object?> { ["closed"] = false, ["tokens"] = Array.Empty<object>() };
+            return Json(System.Text.Json.JsonSerializer.Serialize(payload));
+        }
+        return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound));
+    }
+
+    private static Task<HttpResponseMessage> Json(string body)
+        => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(body) });
 }
