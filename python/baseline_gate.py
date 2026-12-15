@@ -19,6 +19,8 @@ paired comparison still applies.
 from __future__ import annotations
 
 import bisect
+
+import fill_model
 import json
 import logging
 import random
@@ -220,8 +222,9 @@ def analyse(
         for _ in range(samples):
             start = month_start + rng.random() * (month_end - month_start)
             exit_at = start + trip.hold_seconds
-            price_in = _price_at(path, start)
-            price_out = _price_at(path, exit_at)
+            # A fill lands after a delay, not at the quoted instant.
+            price_in = fill_model.price_after(path, start)
+            price_out = fill_model.price_after(path, exit_at)
             if price_in is None or price_out is None:
                 continue
             picks.append(price_out - price_in)
@@ -230,7 +233,10 @@ def analyse(
         sign = -1.0 if trip.side.upper() == "NO" else 1.0
         bot.append((trip.exit_price - trip.entry_price) * trip.shares)
         random_side.append(sign * (sum(picks) / len(picks)) * trip.shares)
-        fees.append(round_trip_fee_rate * trip.size_usd)
+        # Polymarket charges shares * rate * p * (1 - p) per leg, not a flat
+        # percentage of the notional; the fee peaks at 50c and is symmetric.
+        fees.append(fill_model.round_trip_fee(
+            trip.shares, trip.entry_price, trip.exit_price, round_trip_fee_rate))
         closed_at.append(trip.exit_ts)
     if not bot:
         return empty

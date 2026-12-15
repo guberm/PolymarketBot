@@ -20,6 +20,7 @@ from uuid import uuid4
 
 from config import BOT_VERSION, BotConfig
 from baseline_gate import BaselineGate
+import fill_model
 from logger_setup import setup_logging
 from market_scanner import MarketScanner
 from estimator import Estimator
@@ -356,7 +357,7 @@ def main():
         log.info(f"--- Cycle {cycle} ---")
         # Compare closed trades with a random entry of the same month before adding more.
         baseline_gate.evaluate(
-            datetime.now(timezone.utc).timestamp(), getattr(config, "taker_fee_rate", 0.0)
+            datetime.now(timezone.utc).timestamp(), 2 * fill_model.DEFAULT_FEE_RATE
         )
         estimator.reset_cycle()
         cycle_api_cost_start = portfolio.total_api_cost

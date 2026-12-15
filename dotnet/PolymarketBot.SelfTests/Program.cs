@@ -161,8 +161,12 @@ if (gateCount != 1 || Math.Abs(gateBotMean - 0.2) > 1e-9)
     throw new Exception($"BaselineGate must price the trip as (0.32-0.30)*10 = 0.2, got {gateBotMean} x {gateCount}");
 if (double.IsNaN(gateRandomMean))
     throw new Exception("BaselineGate random mean must stay a number when the path is short");
-if (Math.Abs(gateFee - 0.0864 * 3) > 1e-9)
-    throw new Exception($"BaselineGate must price the round-trip fee on the journal size, got {gateFee}");
+// The gate prices the fee with Polymarket's curve at each fill, not on the notional.
+var expectedGateFee = FeeCurve.RoundTrip(10, 0.30, 0.32, 0.0864);
+if (Math.Abs(gateFee - expectedGateFee) > 1e-12)
+    throw new Exception($"BaselineGate must price the round-trip fee with the curve, got {gateFee} vs {expectedGateFee}");
+if (Math.Abs(gateFee - 0.0864 * 3) < 1e-4)
+    throw new Exception("the gate must no longer reproduce the flat notional fee");
 if (BaselineGate.Compare(Array.Empty<BaselineGate.Trip>(), gateHistory).Count != 0)
     throw new Exception("BaselineGate must report zero trips for an empty journal");
 
@@ -215,6 +219,22 @@ if (!BaselineGate.ShouldBlock(fewInBucket, out var sizeReason) || !sizeReason.Co
 var tinySample = passStats with { Count = 8 };
 if (!BaselineGate.ShouldBlock(tinySample, out var countReason) || !countReason.Contains("paired trips"))
     throw new Exception($"8 paired trips cannot fill 3 sub-periods of 3, got '{countReason}'");
+
+// Fees follow Polymarket's published curve (shares * rate * p * (1 - p)), not the
+// notional: pin the doc's own table, the symmetry, and the round-trip split.
+if (Math.Abs(FeeCurve.Fee(100, 0.50, 0.05) - 1.25) > 1e-9)
+    throw new Exception("FeeCurve must charge 1.25 USDC for 100 shares at 50c, rate 0.05");
+if (Math.Abs(FeeCurve.Fee(100, 0.30, 0.05) - FeeCurve.Fee(100, 0.70, 0.05)) > 1e-9)
+    throw new Exception("FeeCurve must be symmetric around 50c");
+if (FeeCurve.Fee(100, 0.50, 0.0) != 0)
+    throw new Exception("a fee-free market must charge nothing");
+var curveTrip = FeeCurve.RoundTrip(10, 0.30, 0.32, 0.0864);
+if (Math.Abs(curveTrip - (FeeCurve.Fee(10, 0.30, 0.0432) + FeeCurve.Fee(10, 0.32, 0.0432))) > 1e-12)
+    throw new Exception("RoundTrip must price each leg at its own fill");
+if (curveTrip >= 0.0864 * 3 - 1e-6)
+    throw new Exception("the curve must not reproduce the flat notional fee");
+if (Math.Abs(FeeCurve.FillDelaySeconds - 0.25) > 1e-12)
+    throw new Exception("fills are modelled 250 ms after the quote");
 
 // The statistics come from the paired differences themselves, so pin the arithmetic.
 Near(2.0 * Math.Sqrt(3.0), BaselineGate.TStat([1.0, 2.0, 3.0]));

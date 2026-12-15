@@ -528,7 +528,10 @@ while (!cts.Token.IsCancellationRequested)
     // Compare closed trades with a random entry of the same month before adding more.
     // The round-trip taker fee is charged against the same journal sizes, so a mean
     // edge that cannot pay it does not count as an edge.
-    baselineGate.Evaluate(DateTimeOffset.UtcNow.ToUnixTimeSeconds(), 2.0 * ClobApiClient.FeeRate);
+    // The gate prices fees with Polymarket's published curve (0.05 is the top of the
+    // schedule), not with the learned notional ratio: the ratio measures one observed
+    // rejection at an unknown price, while the curve needs the fill price we have.
+    baselineGate.Evaluate(DateTimeOffset.UtcNow.ToUnixTimeSeconds(), 2.0 * FeeCurve.DefaultRate);
     estimator.ResetCycle();
     var cycleApiCostStart = portfolio.TotalApiCost;
 

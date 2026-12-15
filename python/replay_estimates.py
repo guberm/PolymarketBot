@@ -7,10 +7,14 @@ import json
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
+import fill_model
+
 
 @dataclass
 class ReplayConfig:
     bankroll: float = 100.0
+    # Per-leg taker rate for a category the row does not name; 0 disables fees.
+    fee_rate: float | None = None
     min_edge: float = 0.12
     uncertainty_edge_multiplier: float = 1.0
     entry_buffer: float = 0.02
@@ -41,7 +45,7 @@ def replay(rows: list[dict], config: ReplayConfig) -> dict:
     brier_sum = 0.0
     equity_points = [bankroll]
     category_pnl: dict[str, float] = {}
-    expected_value = realized_pnl = max_exposure = 0.0
+    expected_value = realized_pnl = max_exposure = total_fees = 0.0
 
     for row in rows:
         condition_id = str(row.get("condition_id", ""))
@@ -52,7 +56,7 @@ def replay(rows: list[dict], config: ReplayConfig) -> dict:
             won = (position["side"] == "YES") == (float(row.get("actual_outcome", 0)) == 1.0)
             payout = position["shares"] if won else 0.0
             bankroll += payout
-            pnl = payout - position["size"]
+            pnl = payout - position["size"] - position["fee"]
             realized_pnl += pnl
             resolved += 1
             wins += won
@@ -99,9 +103,16 @@ def replay(rows: list[dict], config: ReplayConfig) -> dict:
             continue
 
         shares = size / price
+        # Polymarket charges shares * rate * p * (1 - p) on the taker entry; a
+        # resolution payout is a redemption, so the exit leg carries no fee.
+        rate = (config.fee_rate if config.fee_rate is not None
+                else fill_model.category_fee_rate(category))
+        fee = fill_model.taker_fee(shares, price, rate)
         positions[condition_id] = {"side": side, "shares": shares, "size": size,
-                                   "category": category, "event": event, "fair": fair}
-        bankroll -= size
+                                   "category": category, "event": event, "fair": fair,
+                                   "fee": fee}
+        bankroll -= size + fee
+        total_fees += fee
         trades += 1
         expected_value += edge * shares
         max_exposure = max(max_exposure, exposure + size)
@@ -120,6 +131,7 @@ def replay(rows: list[dict], config: ReplayConfig) -> dict:
         "max_exposure": round(max_exposure, 6),
         "expected_value": round(expected_value, 6),
         "realized_pnl": round(realized_pnl, 6),
+        "fees_paid": round(total_fees, 6),
         "win_rate": round(wins / resolved, 4) if resolved else None,
         "max_drawdown": round(max_drawdown, 6),
         "brier_mean": round(brier_sum / resolved, 6) if resolved else None,

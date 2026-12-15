@@ -8,6 +8,7 @@ import unittest
 from pathlib import Path
 
 import baseline_gate
+import fill_model
 from baseline_gate import BaselineGate, Trip, compare, should_block
 
 NOV_1_2023 = 1_698_796_800.0
@@ -31,7 +32,11 @@ class CompareTests(unittest.TestCase):
         self.assertEqual(count, 1)
         self.assertAlmostEqual(bot_mean, 0.2, places=9)
         self.assertFalse(random_mean != random_mean)  # not NaN
-        self.assertAlmostEqual(fee, 0.0864 * 3, places=9)
+        # The curve charges shares * rate * p * (1 - p) per leg, so the pinned
+        # number is the curve at the journal's own fill prices, not notional * rate.
+        expected = fill_model.round_trip_fee(10, 0.30, 0.32, 0.0864)
+        self.assertAlmostEqual(fee, expected, places=9)
+        self.assertNotAlmostEqual(fee, 0.0864 * 3, places=4)
 
     def test_empty_journal_reports_zero(self) -> None:
         self.assertEqual(compare([], self.history), (0.0, 0.0, 0, 0.0, 0.0))

@@ -307,8 +307,9 @@ public sealed class BaselineGate
             {
                 var start = monthStart + rng.NextDouble() * (monthEnd - monthStart);
                 var exit = start + trip.HoldSeconds;
-                var pIn = PriceAt(path, start);
-                var pOut = PriceAt(path, exit);
+                // A fill lands after a delay, not at the quoted instant.
+                var pIn = PriceAt(path, start + FeeCurve.FillDelaySeconds);
+                var pOut = PriceAt(path, exit + FeeCurve.FillDelaySeconds);
                 if (pIn is null || pOut is null) continue;
                 picks.Add(pOut.Value - pIn.Value);
             }
@@ -319,7 +320,9 @@ public sealed class BaselineGate
             var sign = string.Equals(trip.Side, "NO", StringComparison.OrdinalIgnoreCase) ? -1.0 : 1.0;
             bot.Add((trip.ExitPrice - trip.EntryPrice) * trip.Shares);
             random.Add(sign * picks.Average() * trip.Shares);
-            fees.Add(roundTripFeeRate * trip.SizeUsd);
+            // Polymarket charges shares * rate * p * (1 - p) per leg, so the fee is
+            // priced at each fill, not on the notional.
+            fees.Add(FeeCurve.RoundTrip(trip.Shares, trip.EntryPrice, trip.ExitPrice, roundTripFeeRate));
             closedAt.Add(trip.ExitTs);
         }
         if (bot.Count == 0) return none;
