@@ -96,6 +96,32 @@ def wallet_flow_metrics(rows: list[dict], shift: float = 0.10, min_samples: int 
     }
 
 
+def execution_slippage(rows: list[dict]) -> dict:
+    """Mean gap between the entry VWAP and the quoted side price, in probability.
+
+    A positive number is what the fill paid above the side price the decision saw.
+    Only rows with a booked execution price count, so skips never dilute it.
+    """
+    gaps: list[float] = []
+    for row in rows:
+        if row.get("record_type", "evaluation") != "evaluation":
+            continue
+        vwap = float(row.get("execution_vwap") or 0)
+        yes_price = float(row.get("market_yes_price") or 0)
+        if not (0 < vwap < 1 and 0 < yes_price < 1):
+            continue
+        side = str(row.get("side", "YES")).upper()
+        side_price = yes_price if side == "YES" else 1.0 - yes_price
+        gaps.append(vwap - side_price)
+    if not gaps:
+        return {"samples": 0, "mean_slippage": 0.0, "worst_slippage": 0.0}
+    return {
+        "samples": len(gaps),
+        "mean_slippage": sum(gaps) / len(gaps),
+        "worst_slippage": max(gaps),
+    }
+
+
 def print_summary(rows: list[dict], wallet_flow_shift: float = 0.10) -> None:
     resolutions = {
         row.get("condition_id"): float(row["actual_outcome"])
@@ -109,6 +135,12 @@ def print_summary(rows: list[dict], wallet_flow_shift: float = 0.10) -> None:
     print(f"Decisions: {dict(Counter(row.get('decision', 'unknown') for row in evaluations))}")
     print(f"Reasons: {dict(Counter(row.get('reason', 'unknown') for row in evaluations))}")
     print(f"Resolved evaluations: {len(resolved)}")
+    slippage = execution_slippage(evaluations)
+    if slippage["samples"]:
+        print(
+            f"Execution slippage vs quoted side: n={slippage['samples']} "
+            f"mean={slippage['mean_slippage']:+.3f} worst={slippage['worst_slippage']:+.3f}"
+        )
     by_provider: dict[str, list[dict]] = defaultdict(list)
     for row in evaluations:
         by_provider[row.get("provider", "unknown")].append(row)

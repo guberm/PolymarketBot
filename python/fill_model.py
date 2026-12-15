@@ -34,6 +34,7 @@ CATEGORY_RATES: dict[str, float] = {
 }
 
 DEFAULT_FEE_RATE = CATEGORY_RATES["other"]
+MIN_FEE_USD = 0.00001
 LATENCY_SECONDS = 0.25
 
 
@@ -42,7 +43,10 @@ def taker_fee(shares: float, price: float, fee_rate: float) -> float:
     if shares <= 0 or fee_rate <= 0:
         return 0.0
     p = min(max(price, 0.0), 1.0)
-    return shares * fee_rate * p * (1.0 - p)
+    raw = shares * fee_rate * p * (1.0 - p)
+    # Polymarket rounds the charge to five decimal places with a minimum of
+    # 0.00001 USDC (docs.polymarket.com/trading/fees).
+    return max(round(raw, 5), MIN_FEE_USD) if raw > 0 else 0.0
 
 
 def round_trip_fee(shares: float, entry_price: float, exit_price: float, round_trip_rate: float) -> float:

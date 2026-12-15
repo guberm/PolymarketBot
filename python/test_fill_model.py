@@ -16,6 +16,11 @@ class FeeCurveTests(unittest.TestCase):
         self.assertAlmostEqual(fill_model.taker_fee(100, 0.5, 0.01), 0.25, places=9)
         self.assertAlmostEqual(fill_model.taker_fee(100, 0.5, 0.05), 1.25, places=9)
 
+    def test_rounds_to_five_decimals_with_a_minimum_charge(self):
+        # 0.00001 rate on one share at 50c is 2.5e-6 raw; the exchange bills 0.00001.
+        self.assertEqual(fill_model.taker_fee(1, 0.5, 0.00001), 0.00001)
+        self.assertEqual(fill_model.taker_fee(3.3333, 0.5, 0.05), round(3.3333 * 0.05 * 0.25, 5))
+
     def test_zero_rate_and_degenerate_inputs_pay_nothing(self):
         self.assertEqual(fill_model.taker_fee(100, 0.5, 0.0), 0.0)
         self.assertEqual(fill_model.taker_fee(0, 0.5, 0.05), 0.0)

@@ -33,6 +33,8 @@ public static class FeeCurve
 
     public const double DefaultRate = 0.05;
 
+    public const double MinFeeUsd = 0.00001;
+
     /// <summary>Assumed order-to-fill delay, matching the tick-level backtesters' 250 ms.</summary>
     public const double FillDelaySeconds = 0.25;
 
@@ -41,7 +43,9 @@ public static class FeeCurve
     {
         if (shares <= 0 || rate <= 0) return 0;
         var p = Math.Clamp(price, 0.0, 1.0);
-        return shares * rate * p * (1 - p);
+        var raw = shares * rate * p * (1 - p);
+        // Polymarket rounds to five decimals with a minimum of 0.00001 USDC.
+        return raw > 0 ? Math.Max(Math.Round(raw, 5), MinFeeUsd) : 0;
     }
 
     /// <summary>Both legs at half the round-trip rate, each priced at its own fill.</summary>

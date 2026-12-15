@@ -43,6 +43,18 @@ class FeeTests(unittest.TestCase):
         # notional charge at 50c for a 5% rate.
         self.assertTrue(0 < trade["fees_paid"] < 5.0)
 
+    def test_unresolved_positions_are_marked_at_the_last_observed_price(self):
+        rows = [evaluation("m", 0.50), evaluation("m", 0.70)]
+        result = self.run_replay(rows)
+        self.assertEqual(result["unresolved_markets"], 1)
+        self.assertEqual(result["open_positions"], 1)
+        # 20 shares bought near 0.50, last quote 0.70 -> marked at 14.0, not cost.
+        size = result["open_exposure"]
+        shares = size / (0.50 + 0.02)
+        self.assertAlmostEqual(result["unresolved_value"], shares * 0.70, places=6)
+        self.assertAlmostEqual(result["unresolved_mark_pnl"], shares * 0.70 - size, places=6)
+        self.assertGreater(result["unresolved_mark_pnl"], 0.0)
+
     def test_losing_trade_loses_size_and_fee(self):
         result = self.run_replay([evaluation("m", 0.50), resolution("m", 0.0)])
         self.assertEqual(result["resolved_trades"], 1)

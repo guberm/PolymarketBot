@@ -64,7 +64,14 @@ def replay(rows: list[dict], config: ReplayConfig) -> dict:
             category_pnl[position["category"]] = category_pnl.get(position["category"], 0.0) + pnl
             equity_points.append(bankroll)
             continue
-        if row.get("record_type", "evaluation") != "evaluation" or condition_id in positions:
+        if row.get("record_type", "evaluation") != "evaluation":
+            continue
+        if condition_id in positions:
+            # Keep the latest quote for open positions so unresolved markets can
+            # be marked at the last observed price instead of cost.
+            mark = float(row.get("market_yes_price", 0) or 0)
+            if 0 < mark < 1:
+                positions[condition_id]["last_yes"] = mark
             continue
 
         fair = float(row.get("fair_probability", 0.5))
@@ -110,12 +117,23 @@ def replay(rows: list[dict], config: ReplayConfig) -> dict:
         fee = fill_model.taker_fee(shares, price, rate)
         positions[condition_id] = {"side": side, "shares": shares, "size": size,
                                    "category": category, "event": event, "fair": fair,
-                                   "fee": fee}
+                                   "fee": fee, "last_yes": None}
         bankroll -= size + fee
         total_fees += fee
         trades += 1
         expected_value += edge * shares
         max_exposure = max(max_exposure, exposure + size)
+
+    # Unresolved markets stay open at cost in bankroll; mark them at the last
+    # observed YES price so the report shows the paper loss or gain (resolvedkit).
+    unresolved_value = 0.0
+    for position in positions.values():
+        last = position.get("last_yes")
+        if last is None:
+            last = position["fair"] if position["side"] == "YES" else 1.0 - position["fair"]
+        side_price = last if position["side"] == "YES" else 1.0 - last
+        unresolved_value += position["shares"] * side_price
+    open_cost = sum(p["size"] for p in positions.values())
 
     peak, max_drawdown = bankroll, 0.0
     for point in equity_points:
@@ -125,7 +143,10 @@ def replay(rows: list[dict], config: ReplayConfig) -> dict:
     return {
         "evaluations": sum(row.get("record_type", "evaluation") == "evaluation" for row in rows),
         "signals": signals, "trades": trades, "risk_blocked": risk_blocked,
-        "resolved_trades": resolved, "open_positions": len(positions),
+        "resolved_trades": resolved,        "open_positions": len(positions),
+        "unresolved_markets": len(positions),
+        "unresolved_value": round(unresolved_value, 6),
+        "unresolved_mark_pnl": round(unresolved_value - open_cost, 6),
         "ending_bankroll": round(bankroll, 6),
         "open_exposure": round(sum(p["size"] for p in positions.values()), 6),
         "max_exposure": round(max_exposure, 6),
